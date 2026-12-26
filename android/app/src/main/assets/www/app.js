@@ -1,9 +1,11 @@
 (function () {
   "use strict";
 
-  const STORAGE_SETTINGS = "sayanox_settings_v2";
-  const STORAGE_CHAT = "sayanox_chat_v2";
-  const STORAGE_LOCAL_FACTS = "sayanox_local_facts_v2";
+  const STORAGE_SETTINGS = "sayanox_settings_v3";
+  const STORAGE_CHAT = "sayanox_chat_v3";
+  const STORAGE_LOCAL_FACTS = "sayanox_local_facts_v3";
+  const STORAGE_LOCAL_NOTES = "sayanox_local_notes_v3";
+  const STORAGE_LOCAL_REMINDERS = "sayanox_local_reminders_v3";
 
   const defaultSettings = {
     mode: "server",
@@ -20,6 +22,10 @@
   let settings = loadJSON(STORAGE_SETTINGS, defaultSettings);
   let chatHistory = loadArray(STORAGE_CHAT);
   let localFacts = loadArray(STORAGE_LOCAL_FACTS);
+  let localNotes = loadArray(STORAGE_LOCAL_NOTES);
+  let localReminders = loadArray(STORAGE_LOCAL_REMINDERS);
+  let allConnectors = [];
+  let activeConfigSlug = null;
   let sending = false;
 
   const $ = (id) => document.getElementById(id);
@@ -43,17 +49,11 @@
     }
   }
 
-  function saveSettings() {
-    localStorage.setItem(STORAGE_SETTINGS, JSON.stringify(settings));
-  }
-
-  function saveChat() {
-    localStorage.setItem(STORAGE_CHAT, JSON.stringify(chatHistory.slice(-80)));
-  }
-
-  function saveLocalFacts() {
-    localStorage.setItem(STORAGE_LOCAL_FACTS, JSON.stringify(localFacts));
-  }
+  const saveSettings = () => localStorage.setItem(STORAGE_SETTINGS, JSON.stringify(settings));
+  const saveChat = () => localStorage.setItem(STORAGE_CHAT, JSON.stringify(chatHistory.slice(-80)));
+  const saveLocalFacts = () => localStorage.setItem(STORAGE_LOCAL_FACTS, JSON.stringify(localFacts));
+  const saveLocalNotes = () => localStorage.setItem(STORAGE_LOCAL_NOTES, JSON.stringify(localNotes));
+  const saveLocalReminders = () => localStorage.setItem(STORAGE_LOCAL_REMINDERS, JSON.stringify(localReminders));
 
   function notify(msg) {
     if (window.SayanoxNative && window.SayanoxNative.toast) {
@@ -99,9 +99,7 @@
       window.SayanoxNative.copyText(text);
       return;
     }
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(text).catch(() => {});
-    }
+    if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {});
   }
 
   function apiUrl(path) {
@@ -134,9 +132,7 @@
 
   function renderMessages() {
     const container = $("messages");
-    if (!chatHistory.length) {
-      return;
-    }
+    if (!chatHistory.length) return;
     container.innerHTML = "";
     for (const msg of chatHistory) {
       const el = document.createElement("div");
@@ -172,12 +168,12 @@
     try {
       if (settings.mode === "server") {
         const data = await fetchJSON(apiUrl("/api/health"));
-        statusEl.textContent = `Connected · ${data.model}`;
+        const activeConn = data.connectors ? data.connectors.active : 0;
+        statusEl.textContent = `Online · ${data.model} · ${activeConn} apps`;
         statusEl.classList.add("online");
       } else if (settings.mode === "ollama") {
         const data = await fetchJSON(apiUrl("/api/tags"));
-        const count = (data.models || []).length;
-        statusEl.textContent = `Ollama · ${count} models`;
+        statusEl.textContent = `Ollama · ${(data.models || []).length} models`;
         statusEl.classList.add("online");
       } else {
         statusEl.textContent = `OpenAI-compat · ${settings.model}`;
@@ -196,9 +192,7 @@
     $("send-btn").disabled = true;
     $("chat-input").value = "";
     appendMessage("user", trimmed);
-    if (window.SayanoxNative && window.SayanoxNative.vibrate) {
-      window.SayanoxNative.vibrate();
-    }
+    if (window.SayanoxNative && window.SayanoxNative.vibrate) window.SayanoxNative.vibrate();
 
     const thinkingEl = document.createElement("div");
     thinkingEl.className = "msg system-note";
@@ -245,17 +239,13 @@
       if (settings.autoSpeak) speakText(reply);
     } catch (err) {
       thinkingEl.remove();
-      appendMessage(
-        "assistant",
-        `Connection error: ${err.message}\n\nTip: Check Settings → Endpoint URL (e.g. http://127.0.0.1:8000 for Termux Sayanox server or http://127.0.0.1:11434 for Ollama).`
-      );
+      appendMessage("assistant", `Connection error: ${err.message}\n\nTip: Check Settings → Endpoint URL.`);
     } finally {
       sending = false;
       $("send-btn").disabled = false;
     }
   }
 
-  // Voice input callback invoked by native Android SpeechRecognizer
   window.onSayanoxVoiceResult = function (transcript) {
     if (transcript) {
       $("chat-input").value = transcript;
@@ -277,12 +267,160 @@
     rec.lang = settings.lang;
     rec.onresult = (e) => {
       const text = e.results?.[0]?.[0]?.transcript || "";
-      if (text) {
-        $("chat-input").value = text;
-        sendChat(text);
-      }
+      if (text) sendChat(text);
     };
     rec.start();
+  }
+
+  // ---- Connectors & MCP Catalog ----
+  async function loadConnectors() {
+    const list = $("connectors-list");
+    const mcpList = $("mcp-catalog-list");
+    try {
+      const data = await fetchJSON(apiUrl("/api/connectors/catalog"));
+      allConnectors = data.connectors || [];
+      renderConnectors();
+      mcpList.innerHTML = "";
+      for (const m of data.mcp_templates || []) {
+        const el = document.createElement("div");
+        el.className = "panel-mini";
+        el.innerHTML = `<strong>${escapeHtml(m.title)}</strong> <span class="badge">${escapeHtml(m.transport)}</span>\n${escapeHtml(m.description)}`;
+        mcpList.appendChild(el);
+      }
+    } catch (err) {
+      list.innerHTML = `<div class="panel-card"><p class="muted">Connect to Sayanox Server API in Settings to manage all 20 connectors. (${escapeHtml(err.message)})</p></div>`;
+    }
+  }
+
+  function renderConnectors() {
+    const query = $("conn-search").value.trim().toLowerCase();
+    const cat = $("conn-category").value;
+    const list = $("connectors-list");
+    list.innerHTML = "";
+    const activeCount = allConnectors.filter((c) => c.enabled && c.configured).length;
+    $("connector-count-badge").textContent = `${activeCount} active`;
+
+    const filtered = allConnectors.filter((c) => {
+      if (cat && c.category !== cat) return false;
+      if (query && !`${c.name} ${c.slug} ${c.description}`.toLowerCase().includes(query)) return false;
+      return true;
+    });
+
+    for (const c of filtered) {
+      const card = document.createElement("div");
+      card.className = "panel-card";
+      const badgeCls = c.enabled && c.configured ? "ok" : (c.enabled ? "warn" : "");
+      const badgeTxt = c.enabled && c.configured ? "active" : (c.enabled ? "needs config" : "off");
+      card.innerHTML = `
+        <div class="conn-card-head">
+          <div class="conn-title"><span>${escapeHtml(c.icon)}</span><span>${escapeHtml(c.name)}</span></div>
+          <span class="badge ${badgeCls}">${badgeTxt}</span>
+        </div>
+        <p class="muted">${escapeHtml(c.description)}</p>
+        <div class="conn-actions">
+          <button class="secondary-btn toggle-conn">${c.enabled ? "Disable" : "Enable"}</button>
+          <button class="primary-btn cfg-conn">Configure</button>
+          <button class="secondary-btn test-conn">Test</button>
+        </div>
+      `;
+      card.querySelector(".toggle-conn").onclick = async () => {
+        await fetchJSON(apiUrl(`/api/connectors/${c.slug}/toggle`), {
+          method: "POST",
+          body: JSON.stringify({ enabled: !c.enabled }),
+        });
+        loadConnectors();
+        checkHealth();
+      };
+      card.querySelector(".cfg-conn").onclick = () => openConfigDrawer(c);
+      card.querySelector(".test-conn").onclick = async () => {
+        const res = await fetchJSON(apiUrl(`/api/connectors/${c.slug}/test`), { method: "POST" });
+        notify(res.message || (res.ok ? "OK" : "Failed"));
+        $("quick-conn-output").classList.remove("hidden");
+        $("quick-conn-output").textContent = `${c.name}: ${res.message}`;
+      };
+      list.appendChild(card);
+    }
+  }
+
+  function openConfigDrawer(c) {
+    activeConfigSlug = c.slug;
+    $("cfg-title").textContent = `${c.icon} Configure ${c.name}`;
+    $("cfg-status").textContent = "";
+    const fields = $("cfg-fields");
+    fields.innerHTML = "";
+    for (const f of c.fields || []) {
+      const label = document.createElement("label");
+      label.className = "field-label";
+      label.textContent = `${f.label}${f.required ? " *" : ""}`;
+      const input = document.createElement("input");
+      input.type = f.secret ? "password" : "text";
+      input.dataset.key = f.key;
+      input.placeholder = (c.config && c.config[f.key]) || f.placeholder || f.env_var || "";
+      fields.append(label, input);
+    }
+    $("connector-config-drawer").classList.remove("hidden");
+    $("connector-config-drawer").scrollIntoView({ behavior: "smooth" });
+  }
+
+  async function saveConnectorConfig() {
+    if (!activeConfigSlug) return;
+    const payload = {};
+    $("cfg-fields").querySelectorAll("input[data-key]").forEach((inp) => {
+      if (inp.value.trim()) payload[inp.dataset.key] = inp.value.trim();
+    });
+    const res = await fetchJSON(apiUrl(`/api/connectors/${activeConfigSlug}/configure`), {
+      method: "POST",
+      body: JSON.stringify({ config: payload, enabled: true }),
+    });
+    $("cfg-status").textContent = res.configured ? "Saved & active!" : "Saved (missing required field).";
+    loadConnectors();
+    checkHealth();
+  }
+
+  async function runQuickConnector(slug, action, args) {
+    const out = $("quick-conn-output");
+    out.classList.remove("hidden");
+    out.textContent = "Loading…";
+    try {
+      const data = await fetchJSON(apiUrl(`/api/connectors/${slug}/execute`), {
+        method: "POST",
+        body: JSON.stringify({ action, arguments: args }),
+      });
+      out.textContent = data.output || "(empty)";
+    } catch (err) {
+      out.textContent = `Error: ${err.message}`;
+    }
+  }
+
+  // ---- Multi-Agent Team & Workflows ----
+  async function loadWorkflows() {
+    const box = $("workflows-list");
+    try {
+      const data = await fetchJSON(apiUrl("/api/workflows"));
+      box.innerHTML = "";
+      for (const wf of data.workflows || []) {
+        const btn = document.createElement("button");
+        btn.className = "chip";
+        btn.textContent = `${wf.icon} ${wf.name}`;
+        btn.onclick = async () => {
+          const input = $("team-input").value.trim() || "Kolkata";
+          const out = $("team-output");
+          out.innerHTML = `<div class="panel-card"><p class="muted">Running ${escapeHtml(wf.name)}…</p></div>`;
+          try {
+            const res = await fetchJSON(apiUrl(`/api/workflows/${wf.id}/run`), {
+              method: "POST",
+              body: JSON.stringify({ input }),
+            });
+            out.innerHTML = `<div class="panel-card"><h4>${escapeHtml(wf.icon)} ${escapeHtml(wf.name)}</h4><div>${renderMarkdownLite(res.output)}</div></div>`;
+          } catch (err) {
+            out.innerHTML = `<div class="panel-card"><p class="muted">${escapeHtml(err.message)}</p></div>`;
+          }
+        };
+        box.appendChild(btn);
+      }
+    } catch {
+      box.innerHTML = `<span class="muted">Connect server to load workflows.</span>`;
+    }
   }
 
   async function runTeam() {
@@ -296,11 +434,7 @@
         method: "POST",
         body: JSON.stringify({ task, mode }),
       });
-      out.innerHTML = "";
-      const finalCard = document.createElement("div");
-      finalCard.className = "panel-card";
-      finalCard.innerHTML = `<h4>Final Synthesis</h4><div>${renderMarkdownLite(data.final_answer)}</div>`;
-      out.appendChild(finalCard);
+      out.innerHTML = `<div class="panel-card"><h4>Final Synthesis</h4><div>${renderMarkdownLite(data.final_answer)}</div></div>`;
       for (const s of data.steps || []) {
         const card = document.createElement("div");
         card.className = "panel-card";
@@ -312,9 +446,8 @@
     }
   }
 
+  // ---- Memory, Notes & Reminders ----
   async function loadFacts() {
-    const list = $("facts-list");
-    list.innerHTML = "";
     try {
       if (settings.mode === "server") {
         const data = await fetchJSON(apiUrl("/api/memory/facts"));
@@ -325,21 +458,18 @@
           $("summary-card").classList.add("hidden");
         }
         renderFactCards(data.facts || [], true);
+        loadNotesAndReminders();
         return;
       }
-    } catch {
-      // fall through to local offline facts
-    }
+    } catch {}
     renderFactCards(localFacts, false);
+    renderNotes(localNotes, false);
+    renderReminders(localReminders, false);
   }
 
   function renderFactCards(facts, isServer) {
     const list = $("facts-list");
-    list.innerHTML = "";
-    if (!facts.length) {
-      list.innerHTML = `<div class="panel-card"><p class="muted">No long-term facts stored yet.</p></div>`;
-      return;
-    }
+    list.innerHTML = facts.length ? "" : `<div class="panel-card"><p class="muted">No long-term facts stored yet.</p></div>`;
     for (const f of facts) {
       const card = document.createElement("div");
       card.className = "panel-card";
@@ -354,6 +484,52 @@
         loadFacts();
       };
       list.appendChild(card);
+    }
+  }
+
+  async function loadNotesAndReminders() {
+    try {
+      const nData = await fetchJSON(apiUrl("/api/notes"));
+      renderNotes(nData.notes || [], true);
+      const rData = await fetchJSON(apiUrl("/api/reminders"));
+      renderReminders(rData.reminders || [], true);
+    } catch {
+      renderNotes(localNotes, false);
+      renderReminders(localReminders, false);
+    }
+  }
+
+  function renderNotes(notes, isServer) {
+    const box = $("notes-list");
+    box.innerHTML = notes.length ? "" : `<p class="muted">No notes yet.</p>`;
+    for (const n of notes) {
+      const row = document.createElement("div");
+      row.className = "panel-mini row-gap";
+      row.style.justifyContent = "space-between";
+      row.innerHTML = `<span>${escapeHtml(n.content || n.title)}</span><button class="mini-btn">✕</button>`;
+      row.querySelector("button").onclick = async () => {
+        if (isServer && n.id) await fetchJSON(apiUrl(`/api/notes/${n.id}`), { method: "DELETE" });
+        else { localNotes = localNotes.filter((x) => x !== n); saveLocalNotes(); }
+        loadNotesAndReminders();
+      };
+      box.appendChild(row);
+    }
+  }
+
+  function renderReminders(items, isServer) {
+    const box = $("reminders-list");
+    box.innerHTML = items.length ? "" : `<p class="muted">No pending reminders.</p>`;
+    for (const r of items) {
+      const row = document.createElement("div");
+      row.className = "panel-mini row-gap";
+      row.style.justifyContent = "space-between";
+      row.innerHTML = `<span>☐ ${escapeHtml(r.title)}</span><button class="mini-btn">Done</button>`;
+      row.querySelector("button").onclick = async () => {
+        if (isServer && r.id) await fetchJSON(apiUrl(`/api/reminders/${r.id}/complete`), { method: "POST" });
+        else { localReminders = localReminders.filter((x) => x !== r); saveLocalReminders(); }
+        loadNotesAndReminders();
+      };
+      box.appendChild(row);
     }
   }
 
@@ -377,46 +553,22 @@
     loadFacts();
   }
 
-  async function summarizeMemory() {
-    if (settings.mode !== "server") {
-      notify("Connect Sayanox server for summarization");
-      return;
-    }
-    try {
-      const data = await fetchJSON(apiUrl("/api/memory/summarize"), {
-        method: "POST",
-        body: JSON.stringify({ prune: false }),
-      });
-      $("summary-card").classList.remove("hidden");
-      $("summary-text").textContent = data.summary || "";
-    } catch (err) {
-      notify("Summarize failed: " + err.message);
-    }
-  }
-
-  async function loadToolsAndMCP() {
+  async function loadToolsAndSystem() {
     const toolsEl = $("tools-list");
-    const mcpEl = $("mcp-list");
+    const sysEl = $("system-info-box");
     toolsEl.innerHTML = "";
-    mcpEl.innerHTML = "";
     try {
+      const sys = await fetchJSON(apiUrl("/api/system/info"));
+      sysEl.textContent = `${sys.os} ${sys.machine} · Python ${sys.python} · LAN ${sys.local_ip} · Free ${sys.disk_free_gb} GB`;
       const tData = await fetchJSON(apiUrl("/api/tools"));
       for (const t of tData.tools || []) {
-        const card = document.createElement("div");
-        card.className = "panel-card";
-        card.innerHTML = `<strong>${escapeHtml(t.name)}</strong><p class="muted">${escapeHtml(t.description)}</p>`;
-        toolsEl.appendChild(card);
-      }
-      const mData = await fetchJSON(apiUrl("/api/mcp/servers"));
-      $("mcp-meta").textContent = `MCP SDK installed: ${mData.sdk_available ? "Yes" : "No"} · Servers: ${(mData.servers || []).length}`;
-      for (const s of mData.servers || []) {
-        const card = document.createElement("div");
-        card.className = "panel-card";
-        card.innerHTML = `<div class="row-gap" style="justify-content:space-between"><strong>${escapeHtml(s.name)}</strong><span class="badge">${s.connected ? "connected" : "offline"}</span></div><p class="muted">${escapeHtml(s.transport)} · ${escapeHtml(s.target || "")}</p>`;
-        mcpEl.appendChild(card);
+        const el = document.createElement("div");
+        el.className = "panel-mini";
+        el.innerHTML = `<strong>${escapeHtml(t.name)}</strong>\n${escapeHtml(t.description)}`;
+        toolsEl.appendChild(el);
       }
     } catch {
-      $("mcp-meta").textContent = "Server offline — quick offline calculator is still available above.";
+      sysEl.textContent = "Server offline — offline calculator still works above.";
     }
   }
 
@@ -429,10 +581,8 @@
       return;
     }
     try {
-      // Safe because input is strictly validated to arithmetic characters only
-      const value = Function(`"use strict"; return (${expr});`)();
-      out.textContent = `Result: ${value}`;
-    } catch (e) {
+      out.textContent = `Result: ${Function(`"use strict"; return (${expr});`)()}`;
+    } catch {
       out.textContent = "Invalid expression";
     }
   }
@@ -450,11 +600,11 @@
         $("app-info").textContent = `Sayanox Agent Android v${info.version} (SDK ${info.sdk})`;
       } catch {}
     } else {
-      $("app-info").textContent = "Sayanox Agent Web/Mobile Client v0.2.0";
+      $("app-info").textContent = "Sayanox Agent Web/Mobile Client v0.3.0";
     }
   }
 
-  // Bind navigation
+  // Navigation
   document.querySelectorAll(".nav-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       const target = btn.dataset.tab;
@@ -462,12 +612,13 @@
       document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
       btn.classList.add("active");
       $(`tab-${target}`).classList.add("active");
+      if (target === "connectors") loadConnectors();
+      if (target === "team") loadWorkflows();
       if (target === "memory") loadFacts();
-      if (target === "tools") loadToolsAndMCP();
+      if (target === "settings") loadToolsAndSystem();
     });
   });
 
-  // Bind prompt chips & preset URL chips
   document.querySelectorAll("[data-prompt]").forEach((btn) => {
     btn.addEventListener("click", () => sendChat(btn.dataset.prompt));
   });
@@ -486,9 +637,37 @@
     }
   });
   $("mic-btn").addEventListener("click", startVoiceInput);
+  $("conn-search").addEventListener("input", renderConnectors);
+  $("conn-category").addEventListener("change", renderConnectors);
+  $("refresh-conn-btn").addEventListener("click", loadConnectors);
+  $("cfg-close-btn").addEventListener("click", () => $("connector-config-drawer").classList.add("hidden"));
+  $("cfg-save-btn").addEventListener("click", saveConnectorConfig);
+  $("cfg-test-btn").addEventListener("click", async () => {
+    if (!activeConfigSlug) return;
+    const res = await fetchJSON(apiUrl(`/api/connectors/${activeConfigSlug}/test`), { method: "POST" });
+    $("cfg-status").textContent = res.message || (res.ok ? "OK" : "Failed");
+  });
+  $("quick-weather-btn").addEventListener("click", () => runQuickConnector("weather", "current", { city: "Kolkata" }));
+  $("quick-wiki-btn").addEventListener("click", () => {
+    const lang = settings.lang.startsWith("bn") ? "bn" : "en";
+    const topic = lang === "bn" ? "পশ্চিমবঙ্গ" : "Artificial intelligence";
+    runQuickConnector("wikipedia", "summary", { topic, lang });
+  });
+  $("quick-rss-btn").addEventListener("click", () => runQuickConnector("rss", "fetch", { limit: 5 }));
   $("team-run-btn").addEventListener("click", runTeam);
   $("add-fact-btn").addEventListener("click", addFact);
-  $("summarize-btn").addEventListener("click", summarizeMemory);
+  $("summarize-btn").addEventListener("click", async () => {
+    try {
+      const data = await fetchJSON(apiUrl("/api/memory/summarize"), {
+        method: "POST",
+        body: JSON.stringify({ prune: false }),
+      });
+      $("summary-card").classList.remove("hidden");
+      $("summary-text").textContent = data.summary || "";
+    } catch (err) {
+      notify("Summarize failed: " + err.message);
+    }
+  });
   $("clear-memory-btn").addEventListener("click", async () => {
     if (settings.mode === "server") {
       try { await fetchJSON(apiUrl("/api/memory/clear"), { method: "POST" }); } catch {}
@@ -498,7 +677,37 @@
     loadFacts();
     notify("Memory cleared");
   });
-  $("refresh-tools-btn").addEventListener("click", loadToolsAndMCP);
+  $("add-note-btn").addEventListener("click", async () => {
+    const content = $("note-input").value.trim();
+    if (!content) return;
+    $("note-input").value = "";
+    try {
+      await fetchJSON(apiUrl("/api/notes"), {
+        method: "POST",
+        body: JSON.stringify({ title: content.slice(0, 40), content }),
+      });
+    } catch {
+      localNotes.unshift({ content, id: Date.now() });
+      saveLocalNotes();
+    }
+    loadNotesAndReminders();
+  });
+  $("add-reminder-btn").addEventListener("click", async () => {
+    const title = $("reminder-input").value.trim();
+    if (!title) return;
+    $("reminder-input").value = "";
+    try {
+      await fetchJSON(apiUrl("/api/reminders"), {
+        method: "POST",
+        body: JSON.stringify({ title }),
+      });
+    } catch {
+      localReminders.unshift({ title, id: Date.now() });
+      saveLocalReminders();
+    }
+    loadNotesAndReminders();
+  });
+  $("refresh-tools-btn").addEventListener("click", loadToolsAndSystem);
   $("quick-calc-btn").addEventListener("click", safeOfflineCalc);
   $("health-btn").addEventListener("click", checkHealth);
   $("theme-toggle").addEventListener("click", () => {

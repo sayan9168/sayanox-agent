@@ -19,8 +19,18 @@ from .mcp_client import load_mcp_json
 app = typer.Typer(help="Sayanox Agent – local-first personal AI agent")
 memory_app = typer.Typer(help="Manage long-term memory, facts & summaries")
 mcp_app = typer.Typer(help="Manage MCP (Model Context Protocol) servers")
+connectors_app = typer.Typer(help="Manage 20 built-in app & service connectors")
+workflow_app = typer.Typer(help="Run reusable bilingual workflows & templates")
+notes_app = typer.Typer(help="Manage persistent local notes")
+reminders_app = typer.Typer(help="Manage local reminders / to-dos")
+schedule_app = typer.Typer(help="Manage scheduled automations")
 app.add_typer(memory_app, name="memory")
 app.add_typer(mcp_app, name="mcp")
+app.add_typer(connectors_app, name="connectors")
+app.add_typer(workflow_app, name="workflow")
+app.add_typer(notes_app, name="notes")
+app.add_typer(reminders_app, name="reminders")
+app.add_typer(schedule_app, name="schedule")
 
 console = Console()
 
@@ -286,6 +296,135 @@ def mcp_import(json_file: str = typer.Argument(..., help="Claude Desktop / Curso
         return
     for cfg in configs:
         console.print(f"  • [bold]{cfg.name}[/bold] ({cfg.transport}): {cfg.url or cfg.command}")
+
+
+@connectors_app.command("list")
+def connectors_list(
+    category: Optional[str] = typer.Option(None, help="Filter by category"),
+    config: str = typer.Option("config.yaml"),
+):
+    """List all 20 built-in connectors and their status."""
+    agent = SayanoxAgent(config_path=config)
+    table = Table(title="Sayanox Connectors")
+    table.add_column("Slug", style="cyan")
+    table.add_column("Name")
+    table.add_column("Category", style="dim")
+    table.add_column("Status")
+    table.add_column("Tools")
+    for c in agent.connectors.list_status(category=category):
+        if c["enabled"] and c["configured"]:
+            st = "[green]active[/green]"
+        elif c["enabled"]:
+            st = "[yellow]needs config[/yellow]"
+        else:
+            st = "[dim]disabled[/dim]"
+        table.add_row(c["slug"], f"{c['icon']} {c['name']}", c["category"], st, str(len(c["tools"])))
+    console.print(table)
+
+
+@connectors_app.command("enable")
+def connectors_enable(slug: str, config: str = typer.Option("config.yaml")):
+    """Enable a connector."""
+    agent = SayanoxAgent(config_path=config)
+    res = agent.connectors.set_enabled(slug, True)
+    console.print(f"[green]Enabled {res['name']}[/green] (configured: {res['configured']})")
+
+
+@connectors_app.command("disable")
+def connectors_disable(slug: str, config: str = typer.Option("config.yaml")):
+    """Disable a connector."""
+    agent = SayanoxAgent(config_path=config)
+    res = agent.connectors.set_enabled(slug, False)
+    console.print(f"[yellow]Disabled {res['name']}[/yellow]")
+
+
+@connectors_app.command("test")
+def connectors_test(slug: str, config: str = typer.Option("config.yaml")):
+    """Test connectivity for a connector."""
+    agent = SayanoxAgent(config_path=config)
+    res = asyncio.run(agent.connectors.test(slug))
+    color = "green" if res.get("ok") else "red"
+    console.print(f"[{color}]{res.get('message')}[/{color}]")
+
+
+@connectors_app.command("catalog")
+def connectors_catalog(config: str = typer.Option("config.yaml")):
+    """List ready-to-use MCP server templates."""
+    agent = SayanoxAgent(config_path=config)
+    for item in agent.connectors.catalog()["mcp_templates"]:
+        console.print(f"  • [bold]{item['title']}[/bold] ({item['transport']}) — {item['description']}")
+
+
+@workflow_app.command("list")
+def workflow_list(config: str = typer.Option("config.yaml")):
+    """List available workflows & prompt templates."""
+    agent = SayanoxAgent(config_path=config)
+    for wf in agent.workflows.list_workflows():
+        mode = "team" if wf["use_team"] else "chat"
+        console.print(f"  {wf['icon']} [bold]{wf['id']}[/bold] [{mode}] — {wf['description']}")
+
+
+@workflow_app.command("run")
+def workflow_run(
+    workflow_id: str,
+    input_text: str = typer.Argument("", help="Input text for the workflow"),
+    config: str = typer.Option("config.yaml"),
+):
+    """Execute a workflow template."""
+    agent = SayanoxAgent(config_path=config)
+    res = asyncio.run(agent.run_workflow(workflow_id, input_text))
+    console.print(Panel(Markdown(res["output"]), title=res["workflow"]["name"], border_style="green"))
+
+
+@notes_app.command("add")
+def notes_add(title: str, content: str, tags: str = "", config: str = typer.Option("config.yaml")):
+    """Save a local note."""
+    agent = SayanoxAgent(config_path=config)
+    nid = agent.productivity.add_note(title, content, tags)
+    console.print(f"[green]Saved note #{nid}[/green]")
+
+
+@notes_app.command("list")
+def notes_list(q: str = "", config: str = typer.Option("config.yaml")):
+    """List or search local notes."""
+    agent = SayanoxAgent(config_path=config)
+    for n in agent.productivity.list_notes(query=q):
+        console.print(f"  [#{n['id']}] [bold]{n['title']}[/bold]: {n['content']}")
+
+
+@reminders_app.command("add")
+def reminders_add(title: str, due: str = "", config: str = typer.Option("config.yaml")):
+    """Add a reminder."""
+    agent = SayanoxAgent(config_path=config)
+    rid = agent.productivity.add_reminder(title, due)
+    console.print(f"[green]Added reminder #{rid}[/green]")
+
+
+@reminders_app.command("list")
+def reminders_list(config: str = typer.Option("config.yaml")):
+    """List pending reminders."""
+    agent = SayanoxAgent(config_path=config)
+    for r in agent.productivity.list_reminders():
+        due_txt = f" (due: {r['due_at']})" if r["due_at"] else ""
+        console.print(f"  [#{r['id']}] {r['title']}{due_txt}")
+
+
+@schedule_app.command("list")
+def schedule_list(config: str = typer.Option("config.yaml")):
+    """List scheduled jobs."""
+    agent = SayanoxAgent(config_path=config)
+    for j in agent.scheduler.list_jobs():
+        console.print(f"  [#{j['id']}] {j['name']} ({j['job_type']}) next={j['next_run_at']} enabled={j['enabled']}")
+
+
+@schedule_app.command("run-due")
+def schedule_run_due(config: str = typer.Option("config.yaml")):
+    """Execute all due scheduled jobs now."""
+    agent = SayanoxAgent(config_path=config)
+    results = asyncio.run(agent.run_due_jobs())
+    console.print(f"Executed {len(results)} due job(s).")
+    for r in results:
+        console.print(f"  • {r['name']}: {r['output'][:200]}")
 
 
 @app.command()

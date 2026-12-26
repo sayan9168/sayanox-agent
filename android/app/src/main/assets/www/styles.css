@@ -384,6 +384,45 @@ textarea {
   color: var(--accent);
 }
 
+.badge.ok {
+  background: rgba(34, 197, 94, 0.18);
+  color: var(--ok);
+}
+
+.badge.warn {
+  background: rgba(250, 204, 21, 0.18);
+  color: #facc15;
+}
+
+.panel-mini {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  font-size: 12.5px;
+  white-space: pre-wrap;
+}
+
+.conn-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.conn-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.conn-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+
 .hidden {
   display: none !important;
 }

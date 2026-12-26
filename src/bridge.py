@@ -56,6 +56,34 @@ async def handle_request(agent: SayanoxAgent, req: Dict[str, Any]) -> Dict[str, 
             result = {"ok": True}
         elif method == "mcp.servers":
             result = {"servers": agent.mcp.list_configured_servers()}
+        elif method == "connectors.list":
+            result = {"connectors": agent.connectors.list_status(category=params.get("category"))}
+        elif method == "connectors.test":
+            result = await agent.connectors.test(str(params.get("slug", "")))
+        elif method == "connectors.execute":
+            output = await agent.connectors.execute_action(
+                str(params.get("slug", "")),
+                str(params.get("action", "")),
+                params.get("arguments") or {},
+            )
+            result = {"output": output}
+        elif method == "workflows.list":
+            result = {"workflows": agent.workflows.list_workflows()}
+        elif method == "workflows.run":
+            result = await agent.run_workflow(str(params.get("id", "")), str(params.get("input", "")))
+        elif method == "notes.list":
+            result = {"notes": agent.productivity.list_notes(query=str(params.get("query", "")))}
+        elif method == "notes.add":
+            nid = agent.productivity.add_note(str(params.get("title", "")), str(params.get("content", "")))
+            result = {"id": nid}
+        elif method == "reminders.list":
+            result = {"reminders": agent.productivity.list_reminders()}
+        elif method == "reminders.add":
+            rid = agent.productivity.add_reminder(str(params.get("title", "")), str(params.get("due_at", "")))
+            result = {"id": rid}
+        elif method == "system.info":
+            from .tools.system_info import collect_system_info
+            result = collect_system_info()
         elif method == "voice.status":
             result = agent.voice.status()
         elif method == "models.list":

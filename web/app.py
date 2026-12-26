@@ -129,6 +129,32 @@ with gr.Blocks(title="Sayanox Agent", theme=gr.themes.Soft()) as demo:
         refresh_tools = gr.Button("Refresh")
         refresh_tools.click(tools_and_mcp_md, outputs=tools_view)
 
+    with gr.Tab("🔌 Connectors (20)"):
+        def connectors_md():
+            rows = [
+                f"- {c['icon']} **{c['name']}** (`{c['slug']}`) · _{c['category']}_ · "
+                f"{'🟢 active' if (c['enabled'] and c['configured']) else ('🟡 needs config' if c['enabled'] else '⚪ off')}"
+                for c in agent.connectors.list_status()
+            ]
+            return "### Built-in Connectors\n" + "\n".join(rows)
+
+        conn_view = gr.Markdown(value=connectors_md())
+        conn_refresh = gr.Button("Refresh Connectors")
+        conn_refresh.click(connectors_md, outputs=conn_view)
+
+    with gr.Tab("✨ Workflows & Notes"):
+        wf_choices = [w["id"] for w in agent.workflows.list_workflows()]
+        wf_select = gr.Dropdown(wf_choices, value=wf_choices[0] if wf_choices else None, label="Workflow Template")
+        wf_input = gr.Textbox(placeholder="Enter topic, code, or notes…", label="Input", lines=3)
+        wf_btn = gr.Button("Run Workflow", variant="primary")
+        wf_out = gr.Markdown(label="Result")
+
+        async def run_wf(wf_id: str, text: str):
+            res = await agent.run_workflow(wf_id, text)
+            return res["output"]
+
+        wf_btn.click(run_wf, inputs=[wf_select, wf_input], outputs=wf_out)
+
 
 if __name__ == "__main__":
     ui_cfg = agent.config.get("ui", {})

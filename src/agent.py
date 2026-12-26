@@ -1,4 +1,4 @@
-"""Core Sayanox Agent loop integrating tools, smart memory, MCP, voice, and multi-agent team."""
+"""Core Sayanox Agent loop integrating tools, 20 connectors, smart memory, MCP, voice, workflows, scheduler, and multi-agent team."""
 
 from __future__ import annotations
 
@@ -8,20 +8,29 @@ from typing import Any, Dict, List, Optional
 import yaml
 from loguru import logger
 
+from .connectors import ConnectorManager
 from .llm import LLMBackend
 from .mcp_client import MCPClientManager
 from .memory import MemoryStore
 from .multi_agent import MultiAgentOrchestrator, OrchestrationResult
+from .scheduler import TaskScheduler
 from .tools import (
     CalculatorTool,
     DateTimeTool,
     FilesystemTool,
     MemorySearchTool,
+    NotesTool,
+    ProductivityStore,
+    RemindersTool,
     ShellTool,
+    SystemInfoTool,
+    TextUtilsTool,
     ToolRegistry,
+    WebFetchTool,
     WebSearchTool,
 )
 from .voice import VoiceEngine
+from .workflows import WorkflowManager
 
 
 class SayanoxAgent:
@@ -41,6 +50,7 @@ class SayanoxAgent:
         )
 
         mem_cfg = self.config.get("memory", {})
+        data_dir = Path(mem_cfg.get("db_path", "./data/memory.db")).parent
         self.memory = MemoryStore(
             db_path=mem_cfg.get("db_path", "./data/memory.db"),
             collection_name=mem_cfg.get("collection_name", "long_term_memory"),
@@ -54,8 +64,23 @@ class SayanoxAgent:
             keep_recent_after_summary=mem_cfg.get("keep_recent_after_summary", 12),
         )
 
+        prod_db = self.config.get("productivity", {}).get("db_path", str(data_dir / "productivity.db"))
+        self.productivity = ProductivityStore(db_path=prod_db)
+
+        sched_db = self.config.get("scheduler", {}).get("db_path", str(data_dir / "scheduler.db"))
+        self.scheduler = TaskScheduler(db_path=sched_db)
+
+        self.workflows = WorkflowManager(custom_workflows=self.config.get("workflows"))
+
         self.tools = ToolRegistry()
         self._register_tools()
+
+        conn_state = self.config.get("connectors_state_path", str(data_dir / "connectors.json"))
+        self.connectors = ConnectorManager(
+            registry=self.tools,
+            config=self.config.get("connectors", {}),
+            state_path=conn_state,
+        )
 
         mcp_cfg = self.config.get("mcp", {})
         self.mcp = MCPClientManager(
@@ -78,7 +103,7 @@ class SayanoxAgent:
 
         ma_cfg = self.config.get("multi_agent", {})
         self.orchestrator = MultiAgentOrchestrator(
-            llm=self.llm,
+            llm=self._llm,
             tools=self.tools,
             memory=self.memory,
             profiles=ma_cfg.get("agents"),
@@ -115,14 +140,25 @@ class SayanoxAgent:
         enabled = set(
             tools_cfg.get(
                 "enabled",
-                ["filesystem", "shell", "web_search", "calculator", "datetime", "memory_search"],
+                [
+                    "filesystem",
+                    "shell",
+                    "web_search",
+                    "web_fetch",
+                    "calculator",
+                    "datetime",
+                    "memory_search",
+                    "notes",
+                    "reminders",
+                    "system_info",
+                    "text_utils",
+                ],
             )
         )
 
         fs_root = tools_cfg.get("filesystem_root", "./workspace")
         if "filesystem" in enabled:
             self.tools.register(FilesystemTool(root=fs_root))
-
         if "shell" in enabled:
             self.tools.register(
                 ShellTool(
@@ -130,18 +166,24 @@ class SayanoxAgent:
                     timeout=tools_cfg.get("shell_timeout", 30),
                 )
             )
-
         if "web_search" in enabled:
             self.tools.register(WebSearchTool())
-
+        if "web_fetch" in enabled:
+            self.tools.register(WebFetchTool())
         if "calculator" in enabled:
             self.tools.register(CalculatorTool())
-
         if "datetime" in enabled:
             self.tools.register(DateTimeTool())
-
         if "memory_search" in enabled:
             self.tools.register(MemorySearchTool(self.memory))
+        if "notes" in enabled:
+            self.tools.register(NotesTool(self.productivity))
+        if "reminders" in enabled:
+            self.tools.register(RemindersTool(self.productivity))
+        if "system_info" in enabled:
+            self.tools.register(SystemInfoTool())
+        if "text_utils" in enabled:
+            self.tools.register(TextUtilsTool())
 
         logger.info(f"Registered tools: {self.tools.names()}")
 
@@ -158,15 +200,14 @@ class SayanoxAgent:
         await self.mcp.close()
         self._initialized = False
 
-    async def chat(self, user_message: str, stream: bool = False) -> str:
-        """Main agent turn: load memory + summary -> think -> possibly use tools -> reply -> extract facts."""
-        self.memory.add_message("user", user_message)
+    async def chat(self, user_message: str, stream: bool = False, session_id: str = "default") -> str:
+        """Main agent turn: load memory + summary -> think -> use tools/connectors -> reply -> extract facts."""
+        self.memory.add_message("user", user_message, session_id=session_id)
 
         messages: List[Dict[str, Any]] = [
             {"role": "system", "content": self.system_prompt},
         ]
 
-        # Inject latest conversation summary if available
         latest_summary = self.memory.get_latest_summary()
         if latest_summary and latest_summary.get("summary"):
             messages.append(
@@ -176,14 +217,12 @@ class SayanoxAgent:
                 }
             )
 
-        # Inject relevant long-term facts
         relevant = self.memory.search_facts(user_message, n=5)
         if relevant:
             mem_block = "Relevant memories about the user:\n- " + "\n- ".join(relevant)
             messages.append({"role": "system", "content": mem_block})
 
-        # Recent short-term history
-        history = self.memory.get_recent_messages(limit=20)
+        history = self.memory.get_recent_messages(limit=20, session_id=session_id)
         messages.extend(history)
 
         if not history or history[-1].get("content") != user_message:
@@ -197,7 +236,6 @@ class SayanoxAgent:
             stream=False,
         )
 
-        # Handle tool calls (up to 5 rounds)
         max_rounds = 5
         for _ in range(max_rounds):
             tool_calls = response.get("tool_calls")
@@ -238,18 +276,16 @@ class SayanoxAgent:
             )
 
         final_content = response.get("content") or ""
-        self.memory.add_message("assistant", final_content)
+        self.memory.add_message("assistant", final_content, session_id=session_id)
 
-        # Extract durable facts (heuristic offline or optional LLM-assisted)
         if self.memory.use_llm_extraction:
             await self.memory.extract_facts_with_llm(self.llm, user_message, final_content)
         else:
             self.memory.extract_and_store_facts(user_message)
 
-        # Auto-summarize when conversation grows long
         if (
             self.memory.auto_summarize
-            and self.memory.count_messages() >= self.memory.summarize_after
+            and self.memory.count_messages(session_id=session_id) >= self.memory.summarize_after
         ):
             await self.memory.summarize_history(llm=self.llm, prune=True)
 
@@ -258,6 +294,33 @@ class SayanoxAgent:
     async def run_team(self, task: str, mode: Optional[str] = None) -> OrchestrationResult:
         """Delegate a complex task across the multi-agent specialist team."""
         return await self.orchestrator.run(task, mode=mode)
+
+    async def run_workflow(self, workflow_id: str, user_input: str = "", session_id: str = "default") -> Dict[str, Any]:
+        wf = self.workflows.get(workflow_id)
+        if not wf:
+            raise KeyError(f"Unknown workflow: {workflow_id}")
+        prompt = self.workflows.render_prompt(workflow_id, user_input)
+        if wf.use_team:
+            res = await self.run_team(prompt, mode=wf.mode)
+            return {"workflow": wf.to_dict(), "output": res.final_answer, "steps": res.to_dict()["steps"]}
+        reply = await self.chat(prompt, session_id=session_id)
+        return {"workflow": wf.to_dict(), "output": reply, "steps": []}
+
+    async def run_due_jobs(self) -> List[Dict[str, Any]]:
+        async def _exec(job_type: str, payload: Dict[str, Any]) -> str:
+            if job_type == "prompt":
+                return await self.chat(str(payload.get("message", "")), session_id=str(payload.get("session_id", "scheduler")))
+            if job_type == "tool":
+                return await self.tools.execute(str(payload.get("name", "")), payload.get("arguments") or {})
+            if job_type == "connector":
+                return await self.connectors.execute_action(
+                    str(payload.get("slug", "")),
+                    str(payload.get("action", "")),
+                    payload.get("arguments") or {},
+                )
+            return f"Unknown job type: {job_type}"
+
+        return await self.scheduler.run_due(_exec)
 
     async def summarize_memory(self, prune: bool = False) -> str:
         return await self.memory.summarize_history(llm=self.llm, prune=prune)
@@ -274,6 +337,11 @@ class SayanoxAgent:
             "provider": self.llm.provider,
             "model": self.llm.model,
             "tools": self.tools.names(),
+            "connectors": {
+                "total": len(self.connectors.list_status()),
+                "active": self.connectors.active_count(),
+            },
+            "workflows": len(self.workflows.list_workflows()),
             "memory": self.memory.stats(),
             "mcp": {
                 "sdk_available": self.mcp.available,

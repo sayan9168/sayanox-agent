@@ -131,6 +131,7 @@ class MemoryStore:
                 role TEXT NOT NULL,
                 content TEXT NOT NULL,
                 tool_calls TEXT,
+                session_id TEXT DEFAULT 'default',
                 created_at TEXT NOT NULL
             )
             """
@@ -158,7 +159,12 @@ class MemoryStore:
             )
             """
         )
-        # Safe migration for existing databases created by v0.1.0
+        # Safe migration for existing databases created by v0.1.0 / v0.2.0
+        cur.execute("PRAGMA table_info(messages)")
+        msg_cols = {row[1] for row in cur.fetchall()}
+        if "session_id" not in msg_cols:
+            cur.execute("ALTER TABLE messages ADD COLUMN session_id TEXT DEFAULT 'default'")
+
         cur.execute("PRAGMA table_info(facts)")
         columns = {row[1] for row in cur.fetchall()}
         if "category" not in columns:
@@ -172,36 +178,59 @@ class MemoryStore:
     def _fact_id(self, fact: str) -> str:
         return f"fact_{sha256(fact.strip().lower().encode('utf-8')).hexdigest()[:16]}"
 
-    def add_message(self, role: str, content: str, tool_calls: Any = None):
+    def add_message(self, role: str, content: str, tool_calls: Any = None, session_id: str = "default"):
         if not self.enabled:
             return
         cur = self.conn.cursor()
         cur.execute(
-            "INSERT INTO messages (role, content, tool_calls, created_at) VALUES (?, ?, ?, ?)",
-            (role, content, json.dumps(tool_calls) if tool_calls else None, _utcnow_iso()),
+            "INSERT INTO messages (role, content, tool_calls, session_id, created_at) VALUES (?, ?, ?, ?, ?)",
+            (role, content, json.dumps(tool_calls) if tool_calls else None, session_id or "default", _utcnow_iso()),
         )
         self.conn.commit()
         cur.execute(
-            "DELETE FROM messages WHERE id NOT IN (SELECT id FROM messages ORDER BY id DESC LIMIT ?)",
-            (self.max_history * 2,),
+            "DELETE FROM messages WHERE session_id = ? AND id NOT IN (SELECT id FROM messages WHERE session_id = ? ORDER BY id DESC LIMIT ?)",
+            (session_id or "default", session_id or "default", self.max_history * 2),
         )
         self.conn.commit()
 
-    def count_messages(self) -> int:
+    def list_sessions(self) -> List[Dict[str, Any]]:
+        if not self.enabled:
+            return []
+        cur = self.conn.cursor()
+        cur.execute(
+            "SELECT session_id, COUNT(*), MAX(created_at) FROM messages GROUP BY session_id ORDER BY MAX(created_at) DESC"
+        )
+        return [
+            {"session_id": r[0] or "default", "messages": int(r[1]), "last_active": r[2]}
+            for r in cur.fetchall()
+        ]
+
+    def delete_session(self, session_id: str) -> int:
         if not self.enabled:
             return 0
         cur = self.conn.cursor()
-        cur.execute("SELECT COUNT(*) FROM messages")
+        cur.execute("DELETE FROM messages WHERE session_id = ?", (session_id,))
+        self.conn.commit()
+        return cur.rowcount
+
+    def count_messages(self, session_id: Optional[str] = None) -> int:
+        if not self.enabled:
+            return 0
+        cur = self.conn.cursor()
+        if session_id:
+            cur.execute("SELECT COUNT(*) FROM messages WHERE session_id = ?", (session_id,))
+        else:
+            cur.execute("SELECT COUNT(*) FROM messages")
         return int(cur.fetchone()[0])
 
-    def get_recent_messages(self, limit: Optional[int] = None) -> List[Dict[str, Any]]:
+    def get_recent_messages(self, limit: Optional[int] = None, session_id: str = "default") -> List[Dict[str, Any]]:
         if not self.enabled:
             return []
         limit = limit or self.max_history
         cur = self.conn.cursor()
         cur.execute(
-            "SELECT role, content, tool_calls FROM messages ORDER BY id DESC LIMIT ?",
-            (limit,),
+            "SELECT role, content, tool_calls FROM messages WHERE session_id = ? ORDER BY id DESC LIMIT ?",
+            (session_id or "default", limit),
         )
         rows = cur.fetchall()
         messages: List[Dict[str, Any]] = []
@@ -504,9 +533,12 @@ class MemoryStore:
         fact_count = int(cur.fetchone()[0])
         cur.execute("SELECT COUNT(*) FROM summaries")
         summary_count = int(cur.fetchone()[0])
+        cur.execute("SELECT COUNT(DISTINCT session_id) FROM messages")
+        session_count = int(cur.fetchone()[0])
         return {
             "enabled": self.enabled,
             "messages": msg_count,
+            "sessions": session_count,
             "facts": fact_count,
             "summaries": summary_count,
             "vector_memory": self.collection is not None,

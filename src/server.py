@@ -23,6 +23,38 @@ try:
     class ChatRequest(BaseModel):
         message: str = Field(..., min_length=1)
         model: Optional[str] = None
+        session_id: str = "default"
+
+    class ConnectorConfigRequest(BaseModel):
+        config: Dict[str, Any] = Field(default_factory=dict)
+        enabled: Optional[bool] = None
+
+    class ConnectorToggleRequest(BaseModel):
+        enabled: bool
+
+    class ConnectorExecuteRequest(BaseModel):
+        action: str
+        arguments: Dict[str, Any] = Field(default_factory=dict)
+
+    class NoteRequest(BaseModel):
+        title: str = Field(..., min_length=1)
+        content: str = ""
+        tags: str = ""
+
+    class ReminderRequest(BaseModel):
+        title: str = Field(..., min_length=1)
+        due_at: str = ""
+
+    class WorkflowRunRequest(BaseModel):
+        input: str = ""
+        session_id: str = "default"
+
+    class ScheduleJobRequest(BaseModel):
+        name: str = Field(..., min_length=1)
+        job_type: str = "prompt"
+        payload: Dict[str, Any] = Field(default_factory=dict)
+        interval_minutes: int = 0
+        run_in_minutes: int = 0
 
     class FactRequest(BaseModel):
         fact: str = Field(..., min_length=1)
@@ -130,14 +162,149 @@ def create_app(config_path: str = "config.yaml", agent: Optional[SayanoxAgent] =
         if req.model:
             sayanox.llm.model = req.model
         try:
-            reply = await sayanox.chat(req.message)
-            return {"reply": reply, "model": sayanox.llm.model}
+            reply = await sayanox.chat(req.message, session_id=req.session_id)
+            return {"reply": reply, "model": sayanox.llm.model, "session_id": req.session_id}
         except Exception as e:
             logger.error(f"Chat error: {e}")
             raise HTTPException(status_code=500, detail=str(e))
         finally:
             if req.model:
                 sayanox.llm.model = previous_model
+
+    # ---- Sessions ----
+    @app.get("/api/sessions")
+    async def list_sessions():
+        return {"sessions": sayanox.memory.list_sessions()}
+
+    @app.delete("/api/sessions/{session_id}")
+    async def delete_session(session_id: str):
+        removed = sayanox.memory.delete_session(session_id)
+        return {"ok": True, "deleted_messages": removed}
+
+    # ---- Connectors & MCP Catalog ----
+    @app.get("/api/connectors")
+    async def list_connectors(category: Optional[str] = None):
+        return {
+            "connectors": sayanox.connectors.list_status(category=category),
+            "active": sayanox.connectors.active_count(),
+        }
+
+    @app.get("/api/connectors/catalog")
+    async def connectors_catalog():
+        return sayanox.connectors.catalog()
+
+    @app.post("/api/connectors/{slug}/configure")
+    async def configure_connector(slug: str, req: ConnectorConfigRequest):
+        try:
+            return sayanox.connectors.configure(slug, req.config, enabled=req.enabled)
+        except KeyError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+
+    @app.post("/api/connectors/{slug}/toggle")
+    async def toggle_connector(slug: str, req: ConnectorToggleRequest):
+        try:
+            return sayanox.connectors.set_enabled(slug, req.enabled)
+        except KeyError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+
+    @app.post("/api/connectors/{slug}/test")
+    async def test_connector(slug: str):
+        try:
+            return await sayanox.connectors.test(slug)
+        except KeyError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+
+    @app.post("/api/connectors/{slug}/execute")
+    async def execute_connector(slug: str, req: ConnectorExecuteRequest):
+        try:
+            output = await sayanox.connectors.execute_action(slug, req.action, req.arguments)
+            return {"slug": slug, "action": req.action, "output": output}
+        except KeyError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+
+    # ---- Notes & Reminders ----
+    @app.get("/api/notes")
+    async def list_notes(q: str = "", limit: int = 50):
+        return {"notes": sayanox.productivity.list_notes(query=q, limit=limit)}
+
+    @app.post("/api/notes")
+    async def add_note(req: NoteRequest):
+        nid = sayanox.productivity.add_note(req.title, req.content or req.title, req.tags)
+        return {"ok": True, "id": nid}
+
+    @app.delete("/api/notes/{note_id}")
+    async def delete_note(note_id: int):
+        if not sayanox.productivity.delete_note(note_id):
+            raise HTTPException(status_code=404, detail="Note not found")
+        return {"ok": True}
+
+    @app.get("/api/reminders")
+    async def list_reminders(include_completed: bool = False):
+        return {"reminders": sayanox.productivity.list_reminders(include_completed=include_completed)}
+
+    @app.post("/api/reminders")
+    async def add_reminder(req: ReminderRequest):
+        rid = sayanox.productivity.add_reminder(req.title, req.due_at)
+        return {"ok": True, "id": rid}
+
+    @app.post("/api/reminders/{reminder_id}/complete")
+    async def complete_reminder(reminder_id: int):
+        if not sayanox.productivity.complete_reminder(reminder_id):
+            raise HTTPException(status_code=404, detail="Reminder not found")
+        return {"ok": True}
+
+    @app.delete("/api/reminders/{reminder_id}")
+    async def delete_reminder(reminder_id: int):
+        if not sayanox.productivity.delete_reminder(reminder_id):
+            raise HTTPException(status_code=404, detail="Reminder not found")
+        return {"ok": True}
+
+    # ---- Workflows ----
+    @app.get("/api/workflows")
+    async def list_workflows():
+        return {"workflows": sayanox.workflows.list_workflows()}
+
+    @app.post("/api/workflows/{workflow_id}/run")
+    async def run_workflow(workflow_id: str, req: WorkflowRunRequest):
+        try:
+            return await sayanox.run_workflow(workflow_id, req.input, session_id=req.session_id)
+        except KeyError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+
+    # ---- Scheduler ----
+    @app.get("/api/scheduler")
+    async def list_scheduled_jobs():
+        return {"jobs": sayanox.scheduler.list_jobs()}
+
+    @app.post("/api/scheduler")
+    async def add_scheduled_job(req: ScheduleJobRequest):
+        jid = sayanox.scheduler.add_job(
+            req.name,
+            req.job_type,
+            req.payload,
+            interval_minutes=req.interval_minutes,
+            run_in_minutes=req.run_in_minutes,
+        )
+        return {"ok": True, "id": jid}
+
+    @app.delete("/api/scheduler/{job_id}")
+    async def delete_scheduled_job(job_id: int):
+        if not sayanox.scheduler.delete_job(job_id):
+            raise HTTPException(status_code=404, detail="Job not found")
+        return {"ok": True}
+
+    @app.post("/api/scheduler/run-due")
+    async def run_due_jobs():
+        return {"results": await sayanox.run_due_jobs()}
+
+    # ---- System Info ----
+    @app.get("/api/system/info")
+    async def system_info():
+        from .tools.system_info import collect_system_info
+
+        return collect_system_info()
 
     @app.get("/api/tools")
     async def list_tools():
