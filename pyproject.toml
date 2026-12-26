@@ -1,0 +1,77 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sayanox-agent"
+version = "0.2.0"
+description = "Local-first personal AI agent with MCP, smart memory, voice, multi-agent orchestration, and Android/Termux support."
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "Sayan Mahata" }]
+requires-python = ">=3.10"
+dependencies = [
+    "httpx>=0.27.0",
+    "pyyaml>=6.0.1",
+    "pydantic>=2.8.0",
+    "typer>=0.12.0",
+    "rich>=13.7.0",
+    "loguru>=0.7.2",
+    "python-dotenv>=1.0.0",
+]
+
+[project.optional-dependencies]
+llm = [
+    "ollama>=0.4.0",
+    "openai>=1.40.0",
+]
+memory = [
+    "chromadb>=0.5.0",
+    "sentence-transformers>=3.0.0",
+]
+mcp = [
+    "mcp>=1.0.0",
+]
+voice = [
+    "faster-whisper>=1.0.0",
+    "pyttsx3>=2.90",
+    "sounddevice>=0.4.6",
+    "numpy>=1.26.0",
+]
+server = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.30.0",
+    "python-multipart>=0.0.9",
+]
+ui = [
+    "gradio>=4.40.0",
+    "prompt-toolkit>=3.0.47",
+]
+full = [
+    "sayanox-agent[llm,memory,mcp,voice,server,ui]",
+    "aiohttp>=3.10.0",
+    "tenacity>=8.5.0",
+]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.24.0",
+    "httpx>=0.27.0",
+]
+
+[project.scripts]
+sayanox = "src.cli:app"
+sayanox-bridge = "src.bridge:main"
+
+[project.urls]
+Homepage = "https://github.com/sayan9168/sayanox-agent"
+Repository = "https://github.com/sayan9168/sayanox-agent"
+Issues = "https://github.com/sayan9168/sayanox-agent/issues"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["src*", "bindings*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

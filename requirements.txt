@@ -17,6 +17,16 @@ sentence-transformers>=3.0.0
 mcp>=1.0.0
 python-dotenv>=1.0.0
 
+# API Server (for Android APK, Web & Language Bindings)
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
+python-multipart>=0.0.9
+
+# Voice (optional – install separately if needed)
+# faster-whisper>=1.0.0
+# pyttsx3>=2.90
+# sounddevice>=0.4.6
+
 # Web UI
 gradio>=4.40.0
 

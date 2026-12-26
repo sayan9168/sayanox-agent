@@ -7,7 +7,11 @@ from typing import Any, AsyncGenerator, Dict, List, Optional
 
 import httpx
 from loguru import logger
-from openai import AsyncOpenAI
+
+try:
+    from openai import AsyncOpenAI
+except ImportError:
+    AsyncOpenAI = None  # type: ignore
 
 
 class LLMBackend:
@@ -29,8 +33,9 @@ class LLMBackend:
         self.temperature = temperature
         self.max_tokens = max_tokens
 
-        if self.provider in ("openai_compatible", "lmstudio", "vllm"):
-            self.client = AsyncOpenAI(base_url=f"{self.base_url}/v1" if not self.base_url.endswith("/v1") else self.base_url, api_key=self.api_key)
+        if self.provider in ("openai_compatible", "lmstudio", "vllm") and AsyncOpenAI is not None:
+            v1_url = self.base_url if self.base_url.endswith("/v1") else f"{self.base_url}/v1"
+            self.client = AsyncOpenAI(base_url=v1_url, api_key=self.api_key)
         else:
             self.client = None
 
@@ -95,6 +100,9 @@ class LLMBackend:
         tools: Optional[List[Dict[str, Any]]] = None,
         stream: bool = False,
     ):
+        if self.client is None:
+            return await self._openai_httpx_chat(messages, tools, stream)
+
         kwargs: Dict[str, Any] = {
             "model": self.model,
             "messages": messages,
@@ -134,6 +142,37 @@ class LLMBackend:
                 "content": choice.content or "",
                 "tool_calls": tool_calls,
                 "role": "assistant",
+            }
+
+    async def _openai_httpx_chat(
+        self,
+        messages: List[Dict[str, str]],
+        tools: Optional[List[Dict[str, Any]]] = None,
+        stream: bool = False,
+    ):
+        """Pure-httpx OpenAI-compatible client (works on Termux without the openai package)."""
+        v1_url = self.base_url if self.base_url.endswith("/v1") else f"{self.base_url}/v1"
+        headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+        payload: Dict[str, Any] = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": self.temperature,
+            "max_tokens": self.max_tokens,
+            "stream": False,
+        }
+        if tools:
+            payload["tools"] = tools
+            payload["tool_choice"] = "auto"
+
+        async with httpx.AsyncClient(timeout=120.0) as client:
+            resp = await client.post(f"{v1_url}/chat/completions", json=payload, headers=headers)
+            resp.raise_for_status()
+            data = resp.json()
+            msg = (data.get("choices") or [{}])[0].get("message", {})
+            return {
+                "content": msg.get("content") or "",
+                "tool_calls": msg.get("tool_calls"),
+                "role": msg.get("role", "assistant"),
             }
 
     async def list_models(self) -> List[str]:

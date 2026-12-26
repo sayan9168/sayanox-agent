@@ -1,8 +1,7 @@
-"""Core Sayanox Agent loop."""
+"""Core Sayanox Agent loop integrating tools, smart memory, MCP, voice, and multi-agent team."""
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -10,25 +9,29 @@ import yaml
 from loguru import logger
 
 from .llm import LLMBackend
+from .mcp_client import MCPClientManager
 from .memory import MemoryStore
+from .multi_agent import MultiAgentOrchestrator, OrchestrationResult
 from .tools import (
-    ToolRegistry,
-    FilesystemTool,
-    ShellTool,
-    WebSearchTool,
     CalculatorTool,
     DateTimeTool,
+    FilesystemTool,
     MemorySearchTool,
+    ShellTool,
+    ToolRegistry,
+    WebSearchTool,
 )
+from .voice import VoiceEngine
 
 
 class SayanoxAgent:
     def __init__(self, config_path: str = "config.yaml"):
+        self.config_path = config_path
         self.config = self._load_config(config_path)
         self.name = self.config.get("agent", {}).get("name", "Sayanox Agent")
 
         llm_cfg = self.config.get("llm", {})
-        self.llm = LLMBackend(
+        self._llm = LLMBackend(
             provider=llm_cfg.get("provider", "ollama"),
             model=llm_cfg.get("model", "qwen2.5:7b"),
             base_url=llm_cfg.get("base_url", "http://localhost:11434"),
@@ -44,15 +47,60 @@ class SayanoxAgent:
             embedding_model=mem_cfg.get("embedding_model", "nomic-ai/nomic-embed-text-v1.5"),
             max_history=mem_cfg.get("max_history", 50),
             enabled=mem_cfg.get("enabled", True),
+            auto_extract_facts=mem_cfg.get("auto_extract_facts", True),
+            use_llm_extraction=mem_cfg.get("use_llm_extraction", False),
+            auto_summarize=mem_cfg.get("auto_summarize", True),
+            summarize_after=mem_cfg.get("summarize_after", 30),
+            keep_recent_after_summary=mem_cfg.get("keep_recent_after_summary", 12),
         )
 
         self.tools = ToolRegistry()
         self._register_tools()
 
+        mcp_cfg = self.config.get("mcp", {})
+        self.mcp = MCPClientManager(
+            registry=self.tools,
+            servers=mcp_cfg.get("servers", []),
+            config_files=mcp_cfg.get("config_files", []),
+            enabled=mcp_cfg.get("enabled", True),
+        )
+
+        voice_cfg = self.config.get("voice", {})
+        self.voice = VoiceEngine(
+            enabled=voice_cfg.get("enabled", True),
+            stt_backend=voice_cfg.get("stt_backend", "auto"),
+            stt_model=voice_cfg.get("stt_model", "base"),
+            language=voice_cfg.get("language", "auto"),
+            tts_backend=voice_cfg.get("tts_backend", "auto"),
+            tts_rate=voice_cfg.get("tts_rate", 170),
+            piper_model=voice_cfg.get("piper_model", ""),
+        )
+
+        ma_cfg = self.config.get("multi_agent", {})
+        self.orchestrator = MultiAgentOrchestrator(
+            llm=self.llm,
+            tools=self.tools,
+            memory=self.memory,
+            profiles=ma_cfg.get("agents"),
+            default_mode=ma_cfg.get("default_mode", "sequential"),
+            max_steps=ma_cfg.get("max_steps", 4),
+        )
+
         self.system_prompt = self.config.get("agent", {}).get(
             "system_prompt",
             "You are a helpful local AI agent.",
         )
+        self._initialized = False
+
+    @property
+    def llm(self) -> LLMBackend:
+        return self._llm
+
+    @llm.setter
+    def llm(self, backend: LLMBackend) -> None:
+        self._llm = backend
+        if hasattr(self, "orchestrator"):
+            self.orchestrator.llm = backend
 
     def _load_config(self, path: str) -> Dict[str, Any]:
         p = Path(path)
@@ -64,7 +112,12 @@ class SayanoxAgent:
 
     def _register_tools(self):
         tools_cfg = self.config.get("tools", {})
-        enabled = set(tools_cfg.get("enabled", []))
+        enabled = set(
+            tools_cfg.get(
+                "enabled",
+                ["filesystem", "shell", "web_search", "calculator", "datetime", "memory_search"],
+            )
+        )
 
         fs_root = tools_cfg.get("filesystem_root", "./workspace")
         if "filesystem" in enabled:
@@ -92,74 +145,140 @@ class SayanoxAgent:
 
         logger.info(f"Registered tools: {self.tools.names()}")
 
+    async def initialize(self) -> None:
+        """Async startup hook (connects configured MCP servers)."""
+        if self._initialized:
+            return
+        if self.mcp.enabled:
+            await self.mcp.connect_all()
+        self._initialized = True
+
+    async def close(self) -> None:
+        """Async cleanup hook."""
+        await self.mcp.close()
+        self._initialized = False
+
     async def chat(self, user_message: str, stream: bool = False) -> str:
-        """Main agent turn: think → possibly use tools → reply."""
+        """Main agent turn: load memory + summary -> think -> possibly use tools -> reply -> extract facts."""
         self.memory.add_message("user", user_message)
 
         messages: List[Dict[str, Any]] = [
             {"role": "system", "content": self.system_prompt},
         ]
 
-        # inject relevant memories
-        relevant = self.memory.search_facts(user_message, n=3)
+        # Inject latest conversation summary if available
+        latest_summary = self.memory.get_latest_summary()
+        if latest_summary and latest_summary.get("summary"):
+            messages.append(
+                {
+                    "role": "system",
+                    "content": f"Summary of earlier conversation:\n{latest_summary['summary']}",
+                }
+            )
+
+        # Inject relevant long-term facts
+        relevant = self.memory.search_facts(user_message, n=5)
         if relevant:
             mem_block = "Relevant memories about the user:\n- " + "\n- ".join(relevant)
             messages.append({"role": "system", "content": mem_block})
 
-        # recent history
+        # Recent short-term history
         history = self.memory.get_recent_messages(limit=20)
         messages.extend(history)
 
-        # current user message is already in history, but ensure it's last
         if not history or history[-1].get("content") != user_message:
             messages.append({"role": "user", "content": user_message})
 
         tool_schemas = self.tools.list_schemas(provider=self.llm.provider)
 
-        # First LLM call
-        response = await self.llm.chat(messages, tools=tool_schemas if tool_schemas else None, stream=False)
+        response = await self.llm.chat(
+            messages,
+            tools=tool_schemas if tool_schemas else None,
+            stream=False,
+        )
 
-        # Handle tool calls (simple loop, max 5 rounds)
+        # Handle tool calls (up to 5 rounds)
         max_rounds = 5
         for _ in range(max_rounds):
             tool_calls = response.get("tool_calls")
             if not tool_calls:
                 break
 
-            # Add assistant message with tool calls
-            messages.append({
-                "role": "assistant",
-                "content": response.get("content") or "",
-                "tool_calls": tool_calls,
-            })
+            messages.append(
+                {
+                    "role": "assistant",
+                    "content": response.get("content") or "",
+                    "tool_calls": tool_calls,
+                }
+            )
 
             for tc in tool_calls:
-                if isinstance(tc, dict):
-                    name = tc.get("function", {}).get("name") or tc.get("name")
-                    args = tc.get("function", {}).get("arguments") or tc.get("arguments") or {}
-                else:
+                if not isinstance(tc, dict):
+                    continue
+                name = tc.get("function", {}).get("name") or tc.get("name")
+                args = tc.get("function", {}).get("arguments") or tc.get("arguments") or {}
+                if not name:
                     continue
 
                 logger.info(f"Calling tool: {name}({args})")
                 result = await self.tools.execute(name, args)
 
-                messages.append({
-                    "role": "tool",
-                    "content": result,
-                    "name": name,
-                })
+                messages.append(
+                    {
+                        "role": "tool",
+                        "content": result,
+                        "name": name,
+                    }
+                )
 
-            # Next LLM call with tool results
-            response = await self.llm.chat(messages, tools=tool_schemas if tool_schemas else None, stream=False)
+            response = await self.llm.chat(
+                messages,
+                tools=tool_schemas if tool_schemas else None,
+                stream=False,
+            )
 
         final_content = response.get("content") or ""
         self.memory.add_message("assistant", final_content)
 
-        # very simple fact extraction (can be improved later)
-        if "remember" in user_message.lower() or "মনে রাখো" in user_message:
-            self.memory.add_fact(user_message, source="user_request")
+        # Extract durable facts (heuristic offline or optional LLM-assisted)
+        if self.memory.use_llm_extraction:
+            await self.memory.extract_facts_with_llm(self.llm, user_message, final_content)
+        else:
+            self.memory.extract_and_store_facts(user_message)
+
+        # Auto-summarize when conversation grows long
+        if (
+            self.memory.auto_summarize
+            and self.memory.count_messages() >= self.memory.summarize_after
+        ):
+            await self.memory.summarize_history(llm=self.llm, prune=True)
 
         return final_content
 
+    async def run_team(self, task: str, mode: Optional[str] = None) -> OrchestrationResult:
+        """Delegate a complex task across the multi-agent specialist team."""
+        return await self.orchestrator.run(task, mode=mode)
+
+    async def summarize_memory(self, prune: bool = False) -> str:
+        return await self.memory.summarize_history(llm=self.llm, prune=prune)
+
     async def list_models(self) -> List[str]:
         return await self.llm.list_models()
+
+    def status(self) -> Dict[str, Any]:
+        from . import __version__
+
+        return {
+            "name": self.name,
+            "version": __version__,
+            "provider": self.llm.provider,
+            "model": self.llm.model,
+            "tools": self.tools.names(),
+            "memory": self.memory.stats(),
+            "mcp": {
+                "sdk_available": self.mcp.available,
+                "servers": self.mcp.list_configured_servers(),
+            },
+            "voice": self.voice.status(),
+            "agents": self.orchestrator.list_agents(),
+        }

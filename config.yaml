@@ -6,7 +6,8 @@ agent:
   system_prompt: |
     You are Sayanox Agent, a powerful local-first personal AI agent inspired by Meta's Muse.
     You run entirely on the user's machine using local models.
-    You have persistent memory, can use tools, and can connect to external apps via MCP.
+    You have persistent memory, can use tools, coordinate specialist sub-agents, use voice,
+    and connect to external apps via MCP.
     Always be helpful, proactive, and careful with destructive actions.
     Prefer Bengali when the user speaks Bengali, otherwise English.
     Ask for confirmation before any irreversible action (delete, send email, purchase, etc.).
@@ -29,6 +30,11 @@ memory:
   collection_name: "long_term_memory"
   embedding_model: "nomic-ai/nomic-embed-text-v1.5"   # or any sentence-transformers model
   max_history: 50                 # short-term conversation turns to keep
+  auto_extract_facts: true        # extract facts from conversations automatically
+  use_llm_extraction: false       # set true to use local LLM for deeper fact extraction
+  auto_summarize: true            # auto-summarize older messages when history grows
+  summarize_after: 30             # summarize when message count exceeds this threshold
+  keep_recent_after_summary: 12   # recent messages to retain verbatim after summarizing
 
 tools:
   enabled:
@@ -54,16 +60,66 @@ tools:
     - df
     - free
     - uname
+    - wc
+    - sort
+    - uniq
+    - file
+    - stat
   filesystem_root: "./workspace"   # agent can only touch files under this folder
 
 mcp:
   enabled: true
-  servers: []   # add MCP servers here, e.g.
+  # Import additional servers from Claude Desktop / Cursor / n8n JSON files:
+  config_files: []
+  # Example:
+  # config_files:
+  #   - "./mcp_servers.json"
+  servers: []
+  # Example stdio server:
   # - name: "filesystem"
+  #   transport: "stdio"
   #   command: "npx"
-  #   args: ["-y", "@modelcontextprotocol/server-filesystem", "/path/to/allowed"]
+  #   args: ["-y", "@modelcontextprotocol/server-filesystem", "./workspace"]
+  # Example SSE/HTTP server (e.g. n8n or remote local MCP):
+  # - name: "n8n"
+  #   transport: "sse"
+  #   url: "http://localhost:5678/mcp/sse"
+  #   headers: {}
+
+voice:
+  enabled: true
+  stt_backend: "auto"         # auto | faster_whisper | whisper | whisper_cpp | disabled
+  stt_model: "base"           # tiny | base | small | medium | large-v3
+  language: "auto"            # auto | en | bn
+  tts_backend: "auto"         # auto | pyttsx3 | piper | espeak | termux | disabled
+  tts_rate: 170
+  piper_model: ""             # optional path to a Piper .onnx voice model
+
+multi_agent:
+  enabled: true
+  default_mode: "sequential"  # sequential | parallel
+  max_steps: 4
+  agents:
+    - name: "planner"
+      role: "Breaks complex goals into clear, actionable steps assigned to specialists."
+      tools: []
+    - name: "researcher"
+      role: "Gathers facts using web search and long-term memory, verifying sources."
+      tools: ["web_search", "memory_search", "datetime"]
+    - name: "coder"
+      role: "Handles files, safe shell inspection, math, and technical implementation."
+      tools: ["filesystem", "shell", "calculator"]
+    - name: "reviewer"
+      role: "Reviews answers for clarity, accuracy, safety, and Bengali/English tone."
+      tools: ["memory_search"]
+
+server:
+  host: "0.0.0.0"
+  port: 8000
+  cors_origins:
+    - "*"
 
 ui:
-  host: "127.0.0.1"
+  host: "0.0.0.0"
   port: 7860
   share: false

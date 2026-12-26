@@ -40,7 +40,9 @@ class FilesystemTool(BaseTool):
 
     def _safe_path(self, path: str) -> Path:
         target = (self.root / path).resolve()
-        if not str(target).startswith(str(self.root)):
+        try:
+            target.relative_to(self.root)
+        except ValueError:
             raise PermissionError(f"Path escapes workspace: {path}")
         return target
 
