@@ -1,0 +1,150 @@
+"""LLM backend abstraction for Ollama / OpenAI-compatible local servers."""
+
+from __future__ import annotations
+
+import json
+from typing import Any, AsyncGenerator, Dict, List, Optional
+
+import httpx
+from loguru import logger
+from openai import AsyncOpenAI
+
+
+class LLMBackend:
+    """Unified interface for local LLM providers."""
+
+    def __init__(
+        self,
+        provider: str = "ollama",
+        model: str = "qwen2.5:7b",
+        base_url: str = "http://localhost:11434",
+        api_key: str = "ollama",
+        temperature: float = 0.7,
+        max_tokens: int = 4096,
+    ):
+        self.provider = provider.lower()
+        self.model = model
+        self.base_url = base_url.rstrip("/")
+        self.api_key = api_key
+        self.temperature = temperature
+        self.max_tokens = max_tokens
+
+        if self.provider in ("openai_compatible", "lmstudio", "vllm"):
+            self.client = AsyncOpenAI(base_url=f"{self.base_url}/v1" if not self.base_url.endswith("/v1") else self.base_url, api_key=self.api_key)
+        else:
+            self.client = None
+
+    async def chat(
+        self,
+        messages: List[Dict[str, str]],
+        tools: Optional[List[Dict[str, Any]]] = None,
+        stream: bool = False,
+    ) -> Dict[str, Any] | AsyncGenerator[str, None]:
+        if self.provider == "ollama":
+            return await self._ollama_chat(messages, tools, stream)
+        else:
+            return await self._openai_chat(messages, tools, stream)
+
+    async def _ollama_chat(
+        self,
+        messages: List[Dict[str, str]],
+        tools: Optional[List[Dict[str, Any]]] = None,
+        stream: bool = False,
+    ):
+        url = f"{self.base_url}/api/chat"
+        payload: Dict[str, Any] = {
+            "model": self.model,
+            "messages": messages,
+            "stream": stream,
+            "options": {
+                "temperature": self.temperature,
+                "num_predict": self.max_tokens,
+            },
+        }
+        if tools:
+            payload["tools"] = tools
+
+        async with httpx.AsyncClient(timeout=120.0) as client:
+            if stream:
+                async def generator():
+                    async with client.stream("POST", url, json=payload) as response:
+                        response.raise_for_status()
+                        async for line in response.aiter_lines():
+                            if not line.strip():
+                                continue
+                            data = json.loads(line)
+                            if "message" in data and "content" in data["message"]:
+                                yield data["message"]["content"]
+                            if data.get("done"):
+                                break
+                return generator()
+            else:
+                resp = await client.post(url, json=payload)
+                resp.raise_for_status()
+                data = resp.json()
+                message = data.get("message", {})
+                return {
+                    "content": message.get("content", ""),
+                    "tool_calls": message.get("tool_calls"),
+                    "role": message.get("role", "assistant"),
+                }
+
+    async def _openai_chat(
+        self,
+        messages: List[Dict[str, str]],
+        tools: Optional[List[Dict[str, Any]]] = None,
+        stream: bool = False,
+    ):
+        kwargs: Dict[str, Any] = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": self.temperature,
+            "max_tokens": self.max_tokens,
+            "stream": stream,
+        }
+        if tools:
+            kwargs["tools"] = tools
+            kwargs["tool_choice"] = "auto"
+
+        if stream:
+            async def generator():
+                stream_resp = await self.client.chat.completions.create(**kwargs)
+                async for chunk in stream_resp:
+                    delta = chunk.choices[0].delta
+                    if delta.content:
+                        yield delta.content
+            return generator()
+        else:
+            resp = await self.client.chat.completions.create(**kwargs)
+            choice = resp.choices[0].message
+            tool_calls = None
+            if choice.tool_calls:
+                tool_calls = [
+                    {
+                        "id": tc.id,
+                        "type": "function",
+                        "function": {
+                            "name": tc.function.name,
+                            "arguments": tc.function.arguments,
+                        },
+                    }
+                    for tc in choice.tool_calls
+                ]
+            return {
+                "content": choice.content or "",
+                "tool_calls": tool_calls,
+                "role": "assistant",
+            }
+
+    async def list_models(self) -> List[str]:
+        if self.provider != "ollama":
+            return [self.model]
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.get(f"{self.base_url}/api/tags")
+                resp.raise_for_status()
+                data = resp.json()
+                return [m["name"] for m in data.get("models", [])]
+        except Exception as e:
+            logger.warning(f"Could not list models: {e}")
+            return [self.model]
