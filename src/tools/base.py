@@ -44,8 +44,21 @@ class ToolRegistry:
     def register(self, tool: BaseTool):
         self._tools[tool.name] = tool
 
+    def unregister(self, name: str) -> bool:
+        return self._tools.pop(name, None) is not None
+
     def get(self, name: str) -> Optional[BaseTool]:
         return self._tools.get(name)
+
+    def list_info(self) -> List[Dict[str, Any]]:
+        return [
+            {
+                "name": t.name,
+                "description": t.description,
+                "parameters": t.parameters,
+            }
+            for t in self._tools.values()
+        ]
 
     def list_schemas(self, provider: str = "ollama") -> List[Dict[str, Any]]:
         if provider == "ollama":

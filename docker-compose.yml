@@ -1,0 +1,31 @@
+services:
+  sayanox-agent:
+    build:
+      context: .
+      args:
+        INSTALL_FULL: "false"
+    container_name: sayanox-agent
+    ports:
+      - "8000:8000"
+      - "7860:7860"
+    volumes:
+      - ./data:/app/data
+      - ./workspace:/app/workspace
+      - ./config.yaml:/app/config.yaml:ro
+    environment:
+      - OLLAMA_HOST=http://ollama:11434
+    restart: unless-stopped
+    depends_on:
+      - ollama
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: sayanox-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    restart: unless-stopped
+
+volumes:
+  ollama_data:

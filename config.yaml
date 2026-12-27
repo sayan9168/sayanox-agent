@@ -6,10 +6,11 @@ agent:
   system_prompt: |
     You are Sayanox Agent, a powerful local-first personal AI agent inspired by Meta's Muse.
     You run entirely on the user's machine using local models.
-    You have persistent memory, can use tools, and can connect to external apps via MCP.
+    You have persistent memory, built-in productivity/dev tools, 20 app connectors,
+    reusable workflows, a task scheduler, voice, multi-agent team, and MCP support.
     Always be helpful, proactive, and careful with destructive actions.
     Prefer Bengali when the user speaks Bengali, otherwise English.
-    Ask for confirmation before any irreversible action (delete, send email, purchase, etc.).
+    Ask for confirmation before any irreversible action (delete, send email/message, purchase, etc.).
 
 llm:
   # Ollama is the default local backend
@@ -27,18 +28,33 @@ memory:
   enabled: true
   db_path: "./data/memory.db"
   collection_name: "long_term_memory"
-  embedding_model: "nomic-ai/nomic-embed-text-v1.5"   # or any sentence-transformers model
-  max_history: 50                 # short-term conversation turns to keep
+  embedding_model: "nomic-ai/nomic-embed-text-v1.5"
+  max_history: 50
+  auto_extract_facts: true
+  use_llm_extraction: false
+  auto_summarize: true
+  summarize_after: 30
+  keep_recent_after_summary: 12
+
+productivity:
+  db_path: "./data/productivity.db"
+
+scheduler:
+  db_path: "./data/scheduler.db"
 
 tools:
   enabled:
     - filesystem
     - shell
     - web_search
+    - web_fetch
     - calculator
     - datetime
     - memory_search
-  # Sandbox settings
+    - notes
+    - reminders
+    - system_info
+    - text_utils
   shell_timeout: 30
   allowed_shell_commands:
     - ls
@@ -54,16 +70,129 @@ tools:
     - df
     - free
     - uname
-  filesystem_root: "./workspace"   # agent can only touch files under this folder
+    - wc
+    - sort
+    - uniq
+    - file
+    - stat
+  filesystem_root: "./workspace"
+
+# Built-in Connectors (20 integrations)
+# Zero-key connectors (weather, wikipedia, rss) are enabled by default.
+# Secrets can also be set via environment variables or dynamically in the Android App / API.
+connectors:
+  weather:
+    enabled: true
+    default_city: "Kolkata"
+  wikipedia:
+    enabled: true
+    default_lang: "en"
+  rss:
+    enabled: true
+    default_feed: "https://hnrss.org/frontpage"
+  youtube:
+    enabled: false
+    # api_key: ""             # env: YOUTUBE_API_KEY (optional for search)
+  gmail:
+    enabled: false
+    # email: ""               # env: GMAIL_ADDRESS
+    # app_password: ""        # env: GMAIL_APP_PASSWORD
+  telegram:
+    enabled: false
+    # bot_token: ""           # env: TELEGRAM_BOT_TOKEN
+    # default_chat_id: ""     # env: TELEGRAM_CHAT_ID
+  discord:
+    enabled: false
+    # webhook_url: ""         # env: DISCORD_WEBHOOK_URL
+  slack:
+    enabled: false
+    # bot_token: ""           # env: SLACK_BOT_TOKEN
+    # webhook_url: ""         # env: SLACK_WEBHOOK_URL
+    # default_channel: ""     # env: SLACK_CHANNEL
+  whatsapp:
+    enabled: false
+    # access_token: ""        # env: WHATSAPP_ACCESS_TOKEN
+    # phone_number_id: ""     # env: WHATSAPP_PHONE_NUMBER_ID
+  github:
+    enabled: false
+    # token: ""               # env: GITHUB_TOKEN
+    # default_repo: ""        # env: GITHUB_REPO
+  vercel:
+    enabled: false
+    # token: ""               # env: VERCEL_TOKEN
+    # team_id: ""             # env: VERCEL_TEAM_ID
+  docker:
+    enabled: false
+    base_url: "http://127.0.0.1:2375"
+  notion:
+    enabled: false
+    # api_key: ""             # env: NOTION_API_KEY
+    # default_parent_id: ""   # env: NOTION_PARENT_ID
+  google_calendar:
+    enabled: false
+    # access_token: ""        # env: GOOGLE_ACCESS_TOKEN
+  google_drive:
+    enabled: false
+    # access_token: ""        # env: GOOGLE_ACCESS_TOKEN
+  linear:
+    enabled: false
+    # api_key: ""             # env: LINEAR_API_KEY
+    # default_team_id: ""     # env: LINEAR_TEAM_ID
+  todoist:
+    enabled: false
+    # api_token: ""           # env: TODOIST_API_TOKEN
+  home_assistant:
+    enabled: false
+    # url: ""                 # env: HA_URL
+    # token: ""               # env: HA_TOKEN
+  n8n:
+    enabled: false
+    # webhook_url: ""         # env: N8N_WEBHOOK_URL
+    # api_key: ""             # env: N8N_API_KEY
+  webhook:
+    enabled: false
+    # url: ""                 # env: CUSTOM_WEBHOOK_URL
+    # auth_header: ""         # env: CUSTOM_WEBHOOK_AUTH
 
 mcp:
   enabled: true
-  servers: []   # add MCP servers here, e.g.
-  # - name: "filesystem"
-  #   command: "npx"
-  #   args: ["-y", "@modelcontextprotocol/server-filesystem", "/path/to/allowed"]
+  config_files: []
+  servers: []
+
+voice:
+  enabled: true
+  stt_backend: "auto"
+  stt_model: "base"
+  language: "auto"
+  tts_backend: "auto"
+  tts_rate: 170
+  piper_model: ""
+
+multi_agent:
+  enabled: true
+  default_mode: "sequential"
+  max_steps: 4
+  agents:
+    - name: "planner"
+      role: "Breaks complex goals into clear, actionable steps assigned to specialists."
+      tools: []
+    - name: "researcher"
+      role: "Gathers facts using web search, web fetch, Wikipedia, weather, RSS, and long-term memory."
+      tools: ["web_search", "web_fetch", "memory_search", "datetime", "conn_weather_current", "conn_wikipedia_summary", "conn_rss_fetch"]
+    - name: "coder"
+      role: "Handles files, safe shell inspection, math, text utilities, and system info."
+      tools: ["filesystem", "shell", "calculator", "text_utils", "system_info"]
+    - name: "reviewer"
+      role: "Reviews answers for clarity, accuracy, safety, and Bengali/English tone."
+      tools: ["memory_search", "notes", "reminders"]
+
+server:
+  host: "0.0.0.0"
+  port: 8000
+  cors_origins:
+    - "*"
 
 ui:
-  host: "127.0.0.1"
+  host: "0.0.0.0"
   port: 7860
   share: false

@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0B0F19" />
+  <title>Sayanox Agent</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="theme-dark">
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo-dot">✦</div>
+        <div>
+          <div class="brand-name">Sayanox Agent</div>
+          <div class="brand-sub" id="connection-status">Local-first AI</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button class="icon-btn" id="theme-toggle" title="Toggle theme" aria-label="Toggle theme">◐</button>
+        <button class="icon-btn" id="health-btn" title="Check connection" aria-label="Check connection">↻</button>
+      </div>
+    </header>
+
+    <main class="content">
+      <!-- Chat Tab -->
+      <section class="tab-panel active" id="tab-chat">
+        <div class="messages" id="messages">
+          <div class="welcome-card">
+            <div class="welcome-icon">✦</div>
+            <h2>নমস্কার! Sayanox Agent v0.3</h2>
+            <p>20 App Connectors, Multi-Agent Team, Workflows, Notes, Reminders, Voice &amp; MCP — all in one private agent.</p>
+            <div class="chip-row">
+              <button class="chip" data-prompt="আজকের তারিখ ও সময় কী?">আজকের তারিখ</button>
+              <button class="chip" data-prompt="What is the weather in Kolkata?">Weather</button>
+              <button class="chip" data-prompt="Search Wikipedia in Bengali for পশ্চিমবঙ্গ">বাংলা Wiki</button>
+              <button class="chip" data-prompt="Calculate sqrt(256) * 12">Math Test</button>
+            </div>
+          </div>
+        </div>
+        <div class="composer">
+          <button class="circle-btn" id="mic-btn" title="Voice Input" aria-label="Voice Input">🎤</button>
+          <textarea id="chat-input" rows="1" placeholder="Ask anything… (বাংলা / English)"></textarea>
+          <button class="circle-btn send-btn" id="send-btn" title="Send" aria-label="Send">➤</button>
+        </div>
+      </section>
+
+      <!-- Connectors Tab (20 Integrations + MCP Catalog) -->
+      <section class="tab-panel" id="tab-connectors">
+        <div class="panel-card">
+          <div class="row-gap" style="justify-content:space-between">
+            <h3>Connectors (20)</h3>
+            <span class="badge" id="connector-count-badge">0 active</span>
+          </div>
+          <p class="muted">Connect Gmail, GitHub, Telegram, Discord, Slack, Notion, Vercel, Linear, Todoist, Weather, Wikipedia &amp; more.</p>
+          <div class="row-gap">
+            <input type="text" id="conn-search" placeholder="Search connectors…" />
+            <select id="conn-category">
+              <option value="">All</option>
+              <option value="information">Info</option>
+              <option value="communication">Chat</option>
+              <option value="developer">Dev</option>
+              <option value="productivity">Work</option>
+              <option value="automation">Auto</option>
+            </select>
+          </div>
+          <div class="chip-row">
+            <button class="chip" id="quick-weather-btn">🌤️ Kolkata Weather</button>
+            <button class="chip" id="quick-wiki-btn">📚 Wiki EN/BN</button>
+            <button class="chip" id="quick-rss-btn">📰 Tech RSS</button>
+            <button class="chip" id="refresh-conn-btn">↻ Refresh</button>
+          </div>
+          <div id="quick-conn-output" class="panel-mini hidden"></div>
+        </div>
+
+        <div id="connector-config-drawer" class="panel-card hidden">
+          <div class="row-gap" style="justify-content:space-between">
+            <h4 id="cfg-title">Configure Connector</h4>
+            <button class="mini-btn" id="cfg-close-btn">✕ Close</button>
+          </div>
+          <div id="cfg-fields" class="stack"></div>
+          <div class="row-gap mt-sm">
+            <button class="primary-btn" id="cfg-save-btn">Save &amp; Enable</button>
+            <button class="secondary-btn" id="cfg-test-btn">Test</button>
+          </div>
+          <div id="cfg-status" class="muted"></div>
+        </div>
+
+        <div id="connectors-list" class="stack"></div>
+
+        <div class="panel-card">
+          <h4>MCP Server Catalog (10 Templates)</h4>
+          <p class="muted">Ready-to-use MCP templates (Filesystem, GitHub, Brave Search, Playwright, n8n, SQLite, Slack…)</p>
+          <div id="mcp-catalog-list" class="stack"></div>
+        </div>
+      </section>
+
+      <!-- Multi-Agent Team + Workflows Tab -->
+      <section class="tab-panel" id="tab-team">
+        <div class="panel-card">
+          <h3>Multi-Agent Team</h3>
+          <p class="muted">Planner, Researcher, Coder &amp; Reviewer specialists collaborating on your task.</p>
+          <textarea id="team-input" rows="3" placeholder="e.g. Research local LLM options for Android and create a short setup guide"></textarea>
+          <div class="row-gap">
+            <select id="team-mode">
+              <option value="sequential">Sequential</option>
+              <option value="parallel">Parallel</option>
+            </select>
+            <button class="primary-btn" id="team-run-btn">Run Team</button>
+          </div>
+        </div>
+        <div class="panel-card">
+          <h4>Quick Workflows</h4>
+          <div id="workflows-list" class="chip-row"></div>
+        </div>
+        <div id="team-output" class="stack"></div>
+      </section>
+
+      <!-- Memory + Notes + Reminders Tab -->
+      <section class="tab-panel" id="tab-memory">
+        <div class="panel-card">
+          <h3>Long-Term Memory</h3>
+          <div class="row-gap">
+            <input type="text" id="fact-input" placeholder="Add a fact to remember…" />
+            <select id="fact-category">
+              <option value="general">General</option>
+              <option value="identity">Identity</option>
+              <option value="location">Location</option>
+              <option value="preference">Preference</option>
+              <option value="work">Work</option>
+              <option value="goal">Goal</option>
+              <option value="reminder">Reminder</option>
+            </select>
+          </div>
+          <div class="row-gap">
+            <button class="primary-btn" id="add-fact-btn">Save Fact</button>
+            <button class="secondary-btn" id="summarize-btn">Summarize</button>
+            <button class="danger-btn" id="clear-memory-btn">Clear</button>
+          </div>
+        </div>
+        <div id="summary-card" class="panel-card hidden">
+          <h4>Latest Conversation Summary</h4>
+          <p id="summary-text" class="muted"></p>
+        </div>
+        <div id="facts-list" class="stack"></div>
+
+        <div class="panel-card">
+          <h4>Quick Notes</h4>
+          <div class="row-gap">
+            <input type="text" id="note-input" placeholder="Write a quick note…" />
+            <button class="primary-btn" id="add-note-btn">Add</button>
+          </div>
+          <div id="notes-list" class="stack mt-sm"></div>
+        </div>
+
+        <div class="panel-card">
+          <h4>Reminders</h4>
+          <div class="row-gap">
+            <input type="text" id="reminder-input" placeholder="Remind me to…" />
+            <button class="primary-btn" id="add-reminder-btn">Add</button>
+          </div>
+          <div id="reminders-list" class="stack mt-sm"></div>
+        </div>
+      </section>
+
+      <!-- Settings Tab (includes Tools & System Info) -->
+      <section class="tab-panel" id="tab-settings">
+        <div class="panel-card">
+          <h3>Connection Settings</h3>
+          <label class="field-label">Mode</label>
+          <select id="setting-mode">
+            <option value="server">Sayanox Server API (Full Features)</option>
+            <option value="ollama">Direct Ollama API</option>
+            <option value="openai">OpenAI-Compatible (LM Studio / vLLM)</option>
+          </select>
+
+          <label class="field-label">Endpoint URL</label>
+          <input type="url" id="setting-url" placeholder="http://127.0.0.1:8000" />
+          <div class="chip-row mt-sm">
+            <button class="chip" data-url="http://127.0.0.1:8000" data-mode="server">Termux :8000</button>
+            <button class="chip" data-url="http://127.0.0.1:11434" data-mode="ollama">Ollama :11434</button>
+            <button class="chip" data-url="http://10.0.2.2:8000" data-mode="server">Emulator :8000</button>
+          </div>
+
+          <label class="field-label">Model Name</label>
+          <input type="text" id="setting-model" placeholder="qwen2.5:7b" />
+
+          <label class="field-label">API Key (optional for OpenAI-compatible)</label>
+          <input type="password" id="setting-apikey" placeholder="lm-studio" />
+
+          <label class="field-label">Voice Language</label>
+          <select id="setting-lang">
+            <option value="en-US">English (en-US)</option>
+            <option value="bn-IN">বাংলা (bn-IN)</option>
+          </select>
+
+          <label class="toggle-row">
+            <span>Auto-speak replies (TTS)</span>
+            <input type="checkbox" id="setting-autospeak" />
+          </label>
+
+          <div class="row-gap mt-md">
+            <button class="primary-btn" id="save-settings-btn">Save Settings</button>
+            <button class="secondary-btn" id="clear-chat-btn">Clear Local Chat</button>
+          </div>
+          <p class="muted mt-sm" id="app-info"></p>
+        </div>
+
+        <div class="panel-card">
+          <h4>Quick Offline Calculator</h4>
+          <div class="row-gap">
+            <input type="text" id="quick-calc-input" placeholder="e.g. (12 + 8) * 5" />
+            <button class="primary-btn" id="quick-calc-btn">=</button>
+          </div>
+          <div id="quick-calc-result" class="muted mt-sm"></div>
+        </div>
+
+        <div class="panel-card">
+          <h4>Server Tools &amp; System Info</h4>
+          <button class="secondary-btn" id="refresh-tools-btn">Refresh System &amp; Tools</button>
+          <div id="system-info-box" class="muted mt-sm"></div>
+          <div id="tools-list" class="stack mt-sm"></div>
+        </div>
+      </section>
+    </main>
+
+    <nav class="bottom-nav">
+      <button class="nav-btn active" data-tab="chat"><span>💬</span><small>Chat</small></button>
+      <button class="nav-btn" data-tab="connectors"><span>🔌</span><small>Apps</small></button>
+      <button class="nav-btn" data-tab="team"><span>🤝</span><small>Team</small></button>
+      <button class="nav-btn" data-tab="memory"><span>🧠</span><small>Memory</small></button>
+      <button class="nav-btn" data-tab="settings"><span>⚙️</span><small>Settings</small></button>
+    </nav>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

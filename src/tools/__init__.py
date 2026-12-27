@@ -1,12 +1,16 @@
 """Built-in tools for Sayanox Agent."""
 
-from .base import ToolRegistry, BaseTool
-from .filesystem import FilesystemTool
-from .shell import ShellTool
-from .web_search import WebSearchTool
+from .base import BaseTool, ToolRegistry
 from .calculator import CalculatorTool
 from .datetime_tool import DateTimeTool
+from .filesystem import FilesystemTool
 from .memory_tool import MemorySearchTool
+from .notes import NotesTool, ProductivityStore, RemindersTool
+from .shell import ShellTool
+from .system_info import SystemInfoTool
+from .text_utils import TextUtilsTool
+from .web_fetch import WebFetchTool
+from .web_search import WebSearchTool
 
 __all__ = [
     "ToolRegistry",
@@ -14,7 +18,13 @@ __all__ = [
     "FilesystemTool",
     "ShellTool",
     "WebSearchTool",
+    "WebFetchTool",
     "CalculatorTool",
     "DateTimeTool",
     "MemorySearchTool",
+    "ProductivityStore",
+    "NotesTool",
+    "RemindersTool",
+    "SystemInfoTool",
+    "TextUtilsTool",
 ]

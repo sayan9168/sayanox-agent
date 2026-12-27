@@ -2,7 +2,7 @@
 
 **Local-first personal AI agent** inspired by Meta's Muse.
 
-Fully offline-capable • Runs on your own machine with Ollama / LM Studio • Persistent memory • Tool use • MCP-ready for connecting any app.
+Fully offline-capable • Runs on your own machine or Android phone • Persistent smart memory • Full MCP client • Voice (Whisper + TTS) • Multi-agent team • Android APK built automatically via GitHub Actions.
 
 Built by [Sayan Mahata](https://github.com/sayan9168) (Sayanox).
 
@@ -10,108 +10,148 @@ Built by [Sayan Mahata](https://github.com/sayan9168) (Sayanox).
 
 ## Features
 
-- **Local models only** – Ollama, LM Studio, vLLM, any OpenAI-compatible endpoint
-- **Persistent memory** – short-term conversation history + long-term facts (SQLite + optional ChromaDB)
-- **Built-in tools**
-  - Sandboxed filesystem (read/write only inside `./workspace`)
-  - Safe shell (whitelist of non-destructive commands)
-  - Web search (DuckDuckGo, no API key)
-  - Calculator
-  - DateTime (any timezone)
-  - Memory search
-- **MCP ready** – connect external apps (email, calendar, browser, code editors, etc.)
-- **CLI** + **Gradio Web UI**
-- **Bengali + English** friendly
-- **Completely private** – nothing leaves your machine unless you explicitly use web_search
+- **Local models only** – Ollama, LM Studio, vLLM, or any OpenAI-compatible endpoint
+- **Smart persistent memory** – SQLite + optional ChromaDB, schema migration, bilingual (Bengali + English) automatic fact extraction, conversation summarization, export/import
+- **Full MCP client** – stdio & SSE/HTTP transports, import Claude Desktop / Cursor / n8n `mcpServers` JSON configs
+- **Voice input & output** – local STT (`faster-whisper`, `openai-whisper`, `whisper.cpp`) and local TTS (`pyttsx3`, `piper`, `espeak-ng`, `termux-tts-speak`)
+- **Multi-agent orchestration** – Planner, Researcher, Coder & Reviewer specialists (`sequential` or `parallel` mode)
+- **Built-in sandboxed tools (11)** – filesystem (`./workspace` strictly jailed), safe shell whitelist, DuckDuckGo web search, safe `web_fetch` (blocks private IPs), math calculator, timezone datetime, memory search, persistent `notes`, `reminders`, `system_info`, and offline `text_utils`
+- **20 App & Service Connectors (`src/connectors/`)** – zero-key ready (**Weather**, **Wikipedia EN/বাংলা**, **RSS/Atom**) plus **Gmail/IMAP+SMTP**, **Telegram**, **Discord**, **Slack**, **WhatsApp**, **GitHub**, **Vercel**, **Docker**, **Notion**, **Google Calendar**, **Google Drive**, **Linear**, **Todoist**, **YouTube**, **Home Assistant**, **n8n**, and **Custom Webhook** — plus a **10-template MCP Catalog**
+- **8 Reusable Workflows (`src/workflows.py`)** – Daily Briefing, Code Review, Research Report, Email Draft, Bengali ↔ English, Study Planner, Project Spec, Meeting Summary
+- **Task Scheduler (`src/scheduler.py`)** – persistent SQLite recurring/one-shot automations
+- **Multi-Session Memory** – separate conversation sessions alongside shared long-term facts & summaries
+- **Multiple interfaces** – CLI (`sayanox`), Gradio Web UI (`web/app.py`), FastAPI REST server (`sayanox serve`), and **Android APK v0.3** (`android/`)
+- **Android / Termux friendly** – lightweight `requirements-termux.txt`, one-click Termux installer, native Android APK built via GitHub Actions
+- **Docker + one-click installers** – `Dockerfile`, `docker-compose.yml`, `scripts/install.sh`, `scripts/install.ps1`, `scripts/termux-install.sh`
+- **Sayanox language bindings** – Python SDK + `@sayanox_tool` decorator, zero-dependency JS/TS SDK, and stdio JSON-RPC bridge for any language
+
+---
+
+## 📱 Android App (APK via GitHub Actions)
+
+The Android app (`android/`) is compiled automatically by GitHub Actions (`.github/workflows/android-apk.yml`):
+
+1. Open this repository on GitHub → **Actions** tab → **Build Android APK**
+2. Select the latest workflow run → download **`sayanox-agent-android-apk`** artifact
+3. Unzip & install `sayanox-agent-debug.apk` on your Android phone
+4. Open **Settings** inside the app and choose:
+   - **Sayanox Server API** (`http://127.0.0.1:8000` for Termux or your PC's LAN IP) — full tools, MCP, multi-agent team & memory
+   - **Direct Ollama API** (`http://127.0.0.1:11434`) — direct chat with Ollama
+   - **OpenAI-Compatible** — LM Studio / vLLM / custom local server
+
+The Android APK includes native Bengali/English **Voice Input** (Android SpeechRecognizer), **Text-to-Speech**, dark/light theme, offline calculator, clipboard/share bridge, and persistent local storage.
+
+Tagging a release (e.g. `git tag v0.2.0 && git push --tags`) automatically builds and attaches both debug and unsigned release APKs to a **GitHub Release**.
 
 ---
 
 ## Quick Start
 
-### 1. Prerequisites
+### One-Click Install
 
+**Linux / macOS:**
 ```bash
-# Install Ollama (https://ollama.com)
-# Then pull a good local model:
-ollama pull qwen2.5:7b
-# or any other: llama3.2, gemma2, phi3, mistral, etc.
+chmod +x scripts/install.sh
+./scripts/install.sh          # lightweight core + API server
+./scripts/install.sh --full   # includes ChromaDB, MCP, Gradio & Voice
 ```
 
-### 2. Install
-
-```bash
-git clone https://github.com/sayan9168/sayanox-agent.git
-cd sayanox-agent
-python -m venv .venv
-source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
+**Windows (PowerShell):**
+```powershell
+.\scripts\install.ps1
+.\scripts\install.ps1 -Full
 ```
 
-### 3. Configure
-
-Edit `config.yaml`:
-
-```yaml
-llm:
-  model: "qwen2.5:7b"          # change to your pulled model
-  base_url: "http://localhost:11434"
+**Android (Termux):**
+```bash
+chmod +x scripts/termux-install.sh
+./scripts/termux-install.sh
+python main.py serve --host 127.0.0.1 --port 8000
 ```
 
-### 4. Run
-
-**CLI chat:**
+**Docker Compose (Agent + Ollama):**
 ```bash
+docker compose up -d --build
+# API + Mobile Web UI: http://localhost:8000
+# Docs:                http://localhost:8000/docs
+```
+
+---
+
+## Usage
+
+```bash
+# Interactive CLI chat (supports /help, /facts, /remember, /summarize, /team, /tools, /mcp, /clear)
 python main.py chat
-```
 
-**Web UI:**
-```bash
+# Multi-agent specialist team
+python main.py team "Design a local AI setup for Bengali voice chat" --mode sequential
+
+# FastAPI REST server + mobile web UI (port 8000)
+python main.py serve
+
+# Gradio full dashboard (port 7860, requires full dependencies)
 python web/app.py
-# open http://127.0.0.1:7860
+
+# Voice commands
+python main.py voice
+python main.py speak "নমস্কার, আমি সায়নক্স এজেন্ট"
+python main.py transcribe sample.wav
+
+# Memory management
+python main.py memory facts
+python main.py memory summarize
+python main.py memory export --output backup.json
+python main.py memory stats
+
+# MCP management
+python main.py mcp list
+python main.py mcp import ./claude_desktop_config.json
+
+# Stdio JSON-RPC bridge for Sayanox / other languages
+python main.py bridge
 ```
 
-**List models:**
-```bash
-python main.py models
-```
+---
+
+## Sayanox Language Bindings
+
+See [`bindings/README.md`](bindings/README.md) for:
+- Python SDK & `@sayanox_tool` decorator (`bindings/sayanox`)
+- Zero-dependency JavaScript/TypeScript SDK (`bindings/js`)
+- Language-agnostic stdio JSON-RPC bridge (`src/bridge.py`)
 
 ---
 
 ## Architecture
 
 ```
-User → CLI / Gradio UI
-         ↓
-   SayanoxAgent
-         ↓
-   ┌─────┬─────┐
-   LLM (Ollama)   Memory (SQLite + Chroma)
-         ↓
-   Tool Registry → filesystem | shell | web_search | calculator | datetime | memory_search
-         ↓
-   (future) MCP Client → external apps
+User → Android APK / CLI / Gradio UI / Bindings / REST API
+                      ↓
+                 SayanoxAgent
+     ┌────────────────┼────────────────┐
+     ↓                ↓                ↓
+LLM (Ollama /     MemoryStore    MultiAgentOrchestrator
+OpenAI-compat)  (SQLite+Chroma   (Planner / Researcher /
+                 + Extraction     Coder / Reviewer)
+                 + Summary)
+                      ↓
+   ToolRegistry → built-in tools + MCPClientManager (stdio / SSE)
+                      ↓
+   VoiceEngine → Whisper STT + pyttsx3 / Piper / Termux / espeak-ng TTS
 ```
-
----
-
-## Safety
-
-- Filesystem tool is **sandboxed** to `./workspace` only
-- Shell tool only allows a strict whitelist of read-only / inspection commands
-- No automatic email, payment, or account actions
-- Always ask the user before anything irreversible
 
 ---
 
 ## Roadmap
 
-- [ ] Full MCP client (connect Claude Desktop / Cursor / n8n / custom servers)
-- [ ] Better long-term memory extraction & summarization
-- [ ] Voice input / output (Whisper + local TTS)
-- [ ] Multi-agent orchestration
-- [ ] Docker + one-click installer
-- [ ] Android / Termux friendly package
-- [ ] Sayanox language bindings
+- [x] Full MCP client (connect Claude Desktop / Cursor / n8n / custom servers)
+- [x] Better long-term memory extraction & summarization
+- [x] Voice input / output (Whisper + local TTS)
+- [x] Multi-agent orchestration
+- [x] Docker + one-click installer
+- [x] Android / Termux friendly package + GitHub Actions APK build
+- [x] Sayanox language bindings
 
 ---
 
