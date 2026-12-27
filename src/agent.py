@@ -9,10 +9,13 @@ import yaml
 from loguru import logger
 
 from .connectors import ConnectorManager
+from .knowledge import KnowledgeBase, KnowledgeSearchTool
 from .llm import LLMBackend
 from .mcp_client import MCPClientManager
 from .memory import MemoryStore
 from .multi_agent import MultiAgentOrchestrator, OrchestrationResult
+from .plugins import PluginManager
+from .safety import SafetyManager
 from .scheduler import TaskScheduler
 from .tools import (
     CalculatorTool,
@@ -70,10 +73,21 @@ class SayanoxAgent:
         sched_db = self.config.get("scheduler", {}).get("db_path", str(data_dir / "scheduler.db"))
         self.scheduler = TaskScheduler(db_path=sched_db)
 
+        kb_cfg = self.config.get("knowledge", {})
+        self.kb = KnowledgeBase(db_path=kb_cfg.get("db_path", str(data_dir / "knowledge.db")))
+
+        safety_cfg = self.config.get("safety", {})
+        self.safety = SafetyManager(
+            db_path=safety_cfg.get("audit_db_path", str(data_dir / "audit.db")),
+            approval_mode=safety_cfg.get("approval_mode", "auto"),
+            sensitive_tools=safety_cfg.get("sensitive_tools"),
+        )
+
         self.workflows = WorkflowManager(custom_workflows=self.config.get("workflows"))
 
         self.tools = ToolRegistry()
         self._register_tools()
+        self.tools.register(KnowledgeSearchTool(self.kb))
 
         conn_state = self.config.get("connectors_state_path", str(data_dir / "connectors.json"))
         self.connectors = ConnectorManager(
@@ -81,6 +95,14 @@ class SayanoxAgent:
             config=self.config.get("connectors", {}),
             state_path=conn_state,
         )
+
+        plugin_cfg = self.config.get("plugins", {})
+        self.plugins = PluginManager(
+            registry=self.tools,
+            plugin_dir=plugin_cfg.get("dir", "./plugins"),
+            enabled=plugin_cfg.get("enabled", True),
+        )
+        self.plugins.load_all()
 
         mcp_cfg = self.config.get("mcp", {})
         self.mcp = MCPClientManager(
@@ -222,6 +244,13 @@ class SayanoxAgent:
             mem_block = "Relevant memories about the user:\n- " + "\n- ".join(relevant)
             messages.append({"role": "system", "content": mem_block})
 
+        kb_hits = self.kb.search(user_message, limit=3)
+        if kb_hits:
+            kb_block = "Relevant local Knowledge Base excerpts:\n" + "\n---\n".join(
+                f"[{h['title']}] {h['content'][:500]}" for h in kb_hits
+            )
+            messages.append({"role": "system", "content": kb_block})
+
         history = self.memory.get_recent_messages(limit=20, session_id=session_id)
         messages.extend(history)
 
@@ -259,7 +288,7 @@ class SayanoxAgent:
                     continue
 
                 logger.info(f"Calling tool: {name}({args})")
-                result = await self.tools.execute(name, args)
+                result = await self.execute_tool_safe(name, args)
 
                 messages.append(
                     {
@@ -290,6 +319,25 @@ class SayanoxAgent:
             await self.memory.summarize_history(llm=self.llm, prune=True)
 
         return final_content
+
+    async def execute_tool_safe(self, name: str, args: Any) -> str:
+        """Execute a tool with audit logging and optional human-in-the-loop approval."""
+        import time
+
+        if self.safety.needs_approval(name, args):
+            aid = self.safety.queue_approval(name, args if isinstance(args, dict) else {"raw": str(args)})
+            self.safety.log_event(name, args, status="pending_approval", output=f"Approval #{aid}")
+            return (
+                f"Action '{name}' requires user confirmation and was queued as Approval #{aid}. "
+                "Please ask the user to approve it via CLI ('sayanox approvals'), API, or the Android app."
+            )
+
+        t0 = time.monotonic()
+        output = await self.tools.execute(name, args)
+        ms = int((time.monotonic() - t0) * 1000)
+        status = "error" if output.startswith("Error") else "ok"
+        self.safety.log_event(name, args, status=status, duration_ms=ms, output=output)
+        return output
 
     async def run_team(self, task: str, mode: Optional[str] = None) -> OrchestrationResult:
         """Delegate a complex task across the multi-agent specialist team."""
@@ -340,6 +388,12 @@ class SayanoxAgent:
             "connectors": {
                 "total": len(self.connectors.list_status()),
                 "active": self.connectors.active_count(),
+            },
+            "knowledge_base": self.kb.stats(),
+            "plugins": len(self.plugins.list_plugins()),
+            "safety": {
+                "approval_mode": self.safety.approval_mode,
+                "pending_approvals": len(self.safety.list_approvals("pending")),
             },
             "workflows": len(self.workflows.list_workflows()),
             "memory": self.memory.stats(),

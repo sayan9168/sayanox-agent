@@ -56,6 +56,14 @@ try:
         interval_minutes: int = 0
         run_in_minutes: int = 0
 
+    class KBTextRequest(BaseModel):
+        title: str = Field(..., min_length=1)
+        content: str = Field(..., min_length=1)
+        tags: str = ""
+
+    class ProfileApplyRequest(BaseModel):
+        profile: str = Field(..., min_length=1)
+
     class FactRequest(BaseModel):
         fact: str = Field(..., min_length=1)
         category: str = "general"
@@ -305,6 +313,108 @@ def create_app(config_path: str = "config.yaml", agent: Optional[SayanoxAgent] =
         from .tools.system_info import collect_system_info
 
         return collect_system_info()
+
+    # ---- Streaming Chat (SSE) ----
+    @app.post("/api/chat/stream")
+    async def chat_stream(req: ChatRequest):
+        import json as _json
+        from fastapi.responses import StreamingResponse
+
+        async def _events():
+            try:
+                reply = await sayanox.chat(req.message, session_id=req.session_id)
+                chunk_size = 24
+                for i in range(0, len(reply), chunk_size):
+                    yield f"data: {_json.dumps({'token': reply[i:i + chunk_size]}, ensure_ascii=False)}\n\n"
+                yield f"data: {_json.dumps({'done': True})}\n\n"
+            except Exception as e:
+                yield f"data: {_json.dumps({'error': str(e)})}\n\n"
+
+        return StreamingResponse(_events(), media_type="text/event-stream")
+
+    # ---- LLM Profiles & Stats ----
+    @app.get("/api/llm/stats")
+    async def llm_stats():
+        return sayanox.llm.get_stats() if hasattr(sayanox.llm, "get_stats") else {"model": sayanox.llm.model}
+
+    @app.post("/api/llm/profile")
+    async def llm_apply_profile(req: ProfileApplyRequest):
+        try:
+            return sayanox.llm.apply_profile(req.profile)
+        except KeyError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+
+    # ---- Local RAG Knowledge Base ----
+    @app.get("/api/kb")
+    async def kb_list():
+        return {"documents": sayanox.kb.list_documents(), "stats": sayanox.kb.stats()}
+
+    @app.post("/api/kb/text")
+    async def kb_add_text(req: KBTextRequest):
+        return sayanox.kb.add_document(req.title, req.content, source="api", tags=req.tags)
+
+    @app.post("/api/kb/upload")
+    async def kb_upload(file: UploadFile = File(...), tags: str = ""):
+        suffix = Path(file.filename or "doc.txt").suffix or ".txt"
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+            tmp.write(await file.read())
+            tmp_path = Path(tmp.name)
+        try:
+            docs = sayanox.kb.ingest_path(tmp_path, tags=tags)
+            if not docs:
+                raise HTTPException(status_code=400, detail=f"Unsupported or empty file type: {suffix}")
+            return {"ok": True, "document": docs[0]}
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        finally:
+            tmp_path.unlink(missing_ok=True)
+
+    @app.get("/api/kb/search")
+    async def kb_search(q: str, limit: int = 5):
+        return {"results": sayanox.kb.search(q, limit=limit)}
+
+    @app.delete("/api/kb/{doc_id}")
+    async def kb_delete(doc_id: int):
+        if not sayanox.kb.delete_document(doc_id):
+            raise HTTPException(status_code=404, detail="Document not found")
+        return {"ok": True}
+
+    # ---- Plugins ----
+    @app.get("/api/plugins")
+    async def list_plugins():
+        return {"plugins": sayanox.plugins.list_plugins()}
+
+    @app.post("/api/plugins/reload")
+    async def reload_plugins():
+        return {"plugins": sayanox.plugins.load_all()}
+
+    # ---- Safety: Audit Log & Approvals ----
+    @app.get("/api/audit")
+    async def get_audit(limit: int = 50):
+        return {"events": sayanox.safety.list_audit(limit=limit)}
+
+    @app.get("/api/approvals")
+    async def get_approvals(status: Optional[str] = "pending"):
+        return {"approvals": sayanox.safety.list_approvals(status=status)}
+
+    @app.post("/api/approvals/{approval_id}/approve")
+    async def approve_action(approval_id: int):
+        item = sayanox.safety.get_raw_approval(approval_id)
+        if not item or item["status"] != "pending":
+            raise HTTPException(status_code=404, detail="Pending approval not found")
+        output = await sayanox.tools.execute(item["tool_name"], item["arguments"])
+        sayanox.safety.resolve_approval(approval_id, "approved", output)
+        sayanox.safety.log_event(item["tool_name"], item["arguments"], status="approved_executed", output=output)
+        return {"ok": True, "output": output}
+
+    @app.post("/api/approvals/{approval_id}/reject")
+    async def reject_action(approval_id: int):
+        item = sayanox.safety.get_raw_approval(approval_id)
+        if not item or item["status"] != "pending":
+            raise HTTPException(status_code=404, detail="Pending approval not found")
+        sayanox.safety.resolve_approval(approval_id, "rejected", "Rejected by user")
+        sayanox.safety.log_event(item["tool_name"], item["arguments"], status="rejected")
+        return {"ok": True}
 
     @app.get("/api/tools")
     async def list_tools():

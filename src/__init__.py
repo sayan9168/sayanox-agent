@@ -1,4 +1,4 @@
 """Sayanox Agent - A local-first personal AI agent inspired by Meta Muse."""
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 __author__ = "Sayan Mahata"

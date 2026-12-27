@@ -29,8 +29,8 @@
         <div class="messages" id="messages">
           <div class="welcome-card">
             <div class="welcome-icon">✦</div>
-            <h2>নমস্কার! Sayanox Agent v0.3</h2>
-            <p>20 App Connectors, Multi-Agent Team, Workflows, Notes, Reminders, Voice &amp; MCP — all in one private agent.</p>
+            <h2>নমস্কার! Sayanox Agent v0.4</h2>
+            <p>30 Connectors, Local RAG Knowledge Base, Plugins, Safety Audit, Workflows, Multi-Agent Team, Voice &amp; MCP.</p>
             <div class="chip-row">
               <button class="chip" data-prompt="আজকের তারিখ ও সময় কী?">আজকের তারিখ</button>
               <button class="chip" data-prompt="What is the weather in Kolkata?">Weather</button>
@@ -50,10 +50,10 @@
       <section class="tab-panel" id="tab-connectors">
         <div class="panel-card">
           <div class="row-gap" style="justify-content:space-between">
-            <h3>Connectors (20)</h3>
+            <h3>Connectors (30)</h3>
             <span class="badge" id="connector-count-badge">0 active</span>
           </div>
-          <p class="muted">Connect Gmail, GitHub, Telegram, Discord, Slack, Notion, Vercel, Linear, Todoist, Weather, Wikipedia &amp; more.</p>
+          <p class="muted">30 built-in integrations including 7 instant zero-key tools (Weather, Wiki, RSS, Currency, Dictionary, Crypto, Reddit).</p>
           <div class="row-gap">
             <input type="text" id="conn-search" placeholder="Search connectors…" />
             <select id="conn-category">
@@ -66,9 +66,12 @@
             </select>
           </div>
           <div class="chip-row">
-            <button class="chip" id="quick-weather-btn">🌤️ Kolkata Weather</button>
+            <button class="chip" id="quick-weather-btn">🌤️ Weather</button>
             <button class="chip" id="quick-wiki-btn">📚 Wiki EN/BN</button>
-            <button class="chip" id="quick-rss-btn">📰 Tech RSS</button>
+            <button class="chip" id="quick-rss-btn">📰 RSS</button>
+            <button class="chip" id="quick-currency-btn">💱 USD→INR</button>
+            <button class="chip" id="quick-crypto-btn">🪙 Crypto</button>
+            <button class="chip" id="quick-reddit-btn">👽 Reddit</button>
             <button class="chip" id="refresh-conn-btn">↻ Refresh</button>
           </div>
           <div id="quick-conn-output" class="panel-mini hidden"></div>
@@ -162,6 +165,18 @@
           </div>
           <div id="reminders-list" class="stack mt-sm"></div>
         </div>
+
+        <div class="panel-card">
+          <h4>Knowledge Base (Local RAG)</h4>
+          <input type="text" id="kb-title-input" placeholder="Document title…" />
+          <textarea id="kb-content-input" rows="2" placeholder="Paste text/notes to index into local RAG…"></textarea>
+          <div class="row-gap">
+            <button class="primary-btn" id="kb-add-btn">Index Doc</button>
+            <input type="text" id="kb-search-input" placeholder="Search KB…" />
+            <button class="secondary-btn" id="kb-search-btn">Find</button>
+          </div>
+          <div id="kb-results" class="stack mt-sm"></div>
+        </div>
       </section>
 
       <!-- Settings Tab (includes Tools & System Info) -->
@@ -221,6 +236,12 @@
           <button class="secondary-btn" id="refresh-tools-btn">Refresh System &amp; Tools</button>
           <div id="system-info-box" class="muted mt-sm"></div>
           <div id="tools-list" class="stack mt-sm"></div>
+        </div>
+
+        <div class="panel-card">
+          <h4>Safety Audit Log &amp; Approvals</h4>
+          <button class="secondary-btn" id="refresh-audit-btn">Refresh Audit</button>
+          <div id="audit-list" class="stack mt-sm"></div>
         </div>
       </section>
     </main>

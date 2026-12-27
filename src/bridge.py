@@ -84,6 +84,14 @@ async def handle_request(agent: SayanoxAgent, req: Dict[str, Any]) -> Dict[str, 
         elif method == "system.info":
             from .tools.system_info import collect_system_info
             result = collect_system_info()
+        elif method == "kb.search":
+            result = {"results": agent.kb.search(str(params.get("query", "")), limit=int(params.get("limit", 4)))}
+        elif method == "kb.add":
+            result = agent.kb.add_document(str(params.get("title", "doc")), str(params.get("content", "")))
+        elif method == "plugins.list":
+            result = {"plugins": agent.plugins.list_plugins()}
+        elif method == "audit.list":
+            result = {"events": agent.safety.list_audit(limit=int(params.get("limit", 30)))}
         elif method == "voice.status":
             result = agent.voice.status()
         elif method == "models.list":

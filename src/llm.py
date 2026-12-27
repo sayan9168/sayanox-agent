@@ -32,6 +32,17 @@ class LLMBackend:
         self.api_key = api_key
         self.temperature = temperature
         self.max_tokens = max_tokens
+        self.stats: Dict[str, Any] = {
+            "requests": 0,
+            "errors": 0,
+            "total_latency_ms": 0,
+        }
+        self.profiles: Dict[str, Dict[str, Any]] = {
+            "fast": {"model": model, "temperature": 0.3, "max_tokens": 1024},
+            "balanced": {"model": model, "temperature": temperature, "max_tokens": max_tokens},
+            "coder": {"model": model, "temperature": 0.2, "max_tokens": max_tokens},
+            "creative": {"model": model, "temperature": 0.9, "max_tokens": max_tokens},
+        }
 
         if self.provider in ("openai_compatible", "lmstudio", "vllm") and AsyncOpenAI is not None:
             v1_url = self.base_url if self.base_url.endswith("/v1") else f"{self.base_url}/v1"
@@ -39,16 +50,46 @@ class LLMBackend:
         else:
             self.client = None
 
+    def apply_profile(self, name: str) -> Dict[str, Any]:
+        prof = self.profiles.get(name.lower())
+        if not prof:
+            raise KeyError(f"Unknown profile: {name}")
+        self.model = str(prof.get("model", self.model))
+        self.temperature = float(prof.get("temperature", self.temperature))
+        self.max_tokens = int(prof.get("max_tokens", self.max_tokens))
+        return {"profile": name.lower(), "model": self.model, "temperature": self.temperature, "max_tokens": self.max_tokens}
+
+    def get_stats(self) -> Dict[str, Any]:
+        reqs = self.stats["requests"]
+        return {
+            "provider": self.provider,
+            "model": self.model,
+            "requests": reqs,
+            "errors": self.stats["errors"],
+            "avg_latency_ms": round(self.stats["total_latency_ms"] / reqs, 1) if reqs else 0.0,
+            "profiles": self.profiles,
+        }
+
     async def chat(
         self,
         messages: List[Dict[str, str]],
         tools: Optional[List[Dict[str, Any]]] = None,
         stream: bool = False,
     ) -> Dict[str, Any] | AsyncGenerator[str, None]:
-        if self.provider == "ollama":
-            return await self._ollama_chat(messages, tools, stream)
-        else:
-            return await self._openai_chat(messages, tools, stream)
+        import time
+
+        t0 = time.monotonic()
+        self.stats["requests"] += 1
+        try:
+            if self.provider == "ollama":
+                res = await self._ollama_chat(messages, tools, stream)
+            else:
+                res = await self._openai_chat(messages, tools, stream)
+            self.stats["total_latency_ms"] += int((time.monotonic() - t0) * 1000)
+            return res
+        except Exception:
+            self.stats["errors"] += 1
+            raise
 
     async def _ollama_chat(
         self,

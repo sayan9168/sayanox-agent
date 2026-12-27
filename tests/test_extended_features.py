@@ -114,7 +114,7 @@ mcp:
         # Connectors & Catalog
         cat = tc.get("/api/connectors/catalog")
         assert cat.status_code == 200
-        assert len(cat.json()["connectors"]) == 20
+        assert len(cat.json()["connectors"]) == 30
         assert len(cat.json()["mcp_templates"]) == 10
 
         cfg_resp = tc.post("/api/connectors/github/configure", json={"config": {"token": "ghp_abcdef123456"}, "enabled": True})
