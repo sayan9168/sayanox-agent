@@ -24,6 +24,8 @@ workflow_app = typer.Typer(help="Run reusable bilingual workflows & templates")
 notes_app = typer.Typer(help="Manage persistent local notes")
 reminders_app = typer.Typer(help="Manage local reminders / to-dos")
 schedule_app = typer.Typer(help="Manage scheduled automations")
+kb_app = typer.Typer(help="Manage local RAG document Knowledge Base")
+plugins_app = typer.Typer(help="Manage custom tool plugins")
 app.add_typer(memory_app, name="memory")
 app.add_typer(mcp_app, name="mcp")
 app.add_typer(connectors_app, name="connectors")
@@ -31,6 +33,8 @@ app.add_typer(workflow_app, name="workflow")
 app.add_typer(notes_app, name="notes")
 app.add_typer(reminders_app, name="reminders")
 app.add_typer(schedule_app, name="schedule")
+app.add_typer(kb_app, name="kb")
+app.add_typer(plugins_app, name="plugins")
 
 console = Console()
 
@@ -425,6 +429,60 @@ def schedule_run_due(config: str = typer.Option("config.yaml")):
     console.print(f"Executed {len(results)} due job(s).")
     for r in results:
         console.print(f"  • {r['name']}: {r['output'][:200]}")
+
+
+@kb_app.command("add")
+def kb_add(path: str, tags: str = "", config: str = typer.Option("config.yaml")):
+    """Ingest a file or folder into the local RAG Knowledge Base."""
+    agent = SayanoxAgent(config_path=config)
+    docs = agent.kb.ingest_path(path, tags=tags)
+    console.print(f"[green]Indexed {len(docs)} document(s).[/green]")
+    for d in docs:
+        console.print(f"  • [#{d['id']}] {d['title']} ({d['chunks']} chunks)")
+
+
+@kb_app.command("list")
+def kb_list(config: str = typer.Option("config.yaml")):
+    """List indexed Knowledge Base documents."""
+    agent = SayanoxAgent(config_path=config)
+    for d in agent.kb.list_documents():
+        console.print(f"  [#{d['id']}] [bold]{d['title']}[/bold] ({d['chunk_count']} chunks)")
+
+
+@kb_app.command("search")
+def kb_search(query: str, limit: int = 5, config: str = typer.Option("config.yaml")):
+    """Search the local Knowledge Base."""
+    agent = SayanoxAgent(config_path=config)
+    for hit in agent.kb.search(query, limit=limit):
+        console.print(Panel(hit["content"], title=f"{hit['title']} · chunk {hit['chunk_index']}", border_style="cyan"))
+
+
+@plugins_app.command("list")
+def plugins_list(config: str = typer.Option("config.yaml")):
+    """List loaded plugins from ./plugins/."""
+    agent = SayanoxAgent(config_path=config)
+    for p in agent.plugins.list_plugins():
+        console.print(f"  • [bold]{p['plugin']}[/bold] [{p['status']}] tools={p['tools']}")
+
+
+@app.command()
+def audit(limit: int = 20, config: str = typer.Option("config.yaml")):
+    """Show recent tool execution audit log (secrets redacted)."""
+    agent = SayanoxAgent(config_path=config)
+    for ev in agent.safety.list_audit(limit=limit):
+        console.print(f"  [#{ev['id']}] {ev['tool_name']} [{ev['status']}] ({ev['duration_ms']}ms)")
+
+
+@app.command()
+def approvals(config: str = typer.Option("config.yaml")):
+    """List pending human-in-the-loop approval requests."""
+    agent = SayanoxAgent(config_path=config)
+    items = agent.safety.list_approvals("pending")
+    if not items:
+        console.print("[dim]No pending approvals.[/dim]")
+        return
+    for a in items:
+        console.print(f"  [#{a['id']}] {a['tool_name']} args={a['arguments']}")
 
 
 @app.command()

@@ -42,6 +42,17 @@ productivity:
 scheduler:
   db_path: "./data/scheduler.db"
 
+knowledge:
+  db_path: "./data/knowledge.db"
+
+plugins:
+  enabled: true
+  dir: "./plugins"
+
+safety:
+  audit_db_path: "./data/audit.db"
+  approval_mode: "auto"     # auto | confirm (queue sensitive sends/deletes for human approval)
+
 tools:
   enabled:
     - filesystem
@@ -77,8 +88,8 @@ tools:
     - stat
   filesystem_root: "./workspace"
 
-# Built-in Connectors (20 integrations)
-# Zero-key connectors (weather, wikipedia, rss) are enabled by default.
+# Built-in Connectors (30 integrations)
+# Zero-key connectors (weather, wikipedia, rss, currency, dictionary, crypto, reddit) are enabled by default.
 # Secrets can also be set via environment variables or dynamically in the Android App / API.
 connectors:
   weather:
@@ -90,6 +101,15 @@ connectors:
   rss:
     enabled: true
     default_feed: "https://hnrss.org/frontpage"
+  currency:
+    enabled: true
+  dictionary:
+    enabled: true
+  crypto:
+    enabled: true
+  reddit:
+    enabled: true
+    default_subreddit: "LocalLLaMA"
   youtube:
     enabled: false
     # api_key: ""             # env: YOUTUBE_API_KEY (optional for search)
@@ -153,6 +173,29 @@ connectors:
     enabled: false
     # url: ""                 # env: CUSTOM_WEBHOOK_URL
     # auth_header: ""         # env: CUSTOM_WEBHOOK_AUTH
+  gitlab:
+    enabled: false
+    # token: ""               # env: GITLAB_TOKEN
+  jira:
+    enabled: false
+    # domain: ""              # env: JIRA_DOMAIN
+    # email: ""               # env: JIRA_EMAIL
+    # api_token: ""           # env: JIRA_API_TOKEN
+  trello:
+    enabled: false
+    # api_key: ""             # env: TRELLO_API_KEY
+    # token: ""               # env: TRELLO_TOKEN
+  airtable:
+    enabled: false
+    # api_key: ""             # env: AIRTABLE_API_KEY
+    # base_id: ""             # env: AIRTABLE_BASE_ID
+  supabase:
+    enabled: false
+    # url: ""                 # env: SUPABASE_URL
+    # api_key: ""             # env: SUPABASE_KEY
+  spotify:
+    enabled: false
+    # access_token: ""        # env: SPOTIFY_ACCESS_TOKEN
 
 mcp:
   enabled: true

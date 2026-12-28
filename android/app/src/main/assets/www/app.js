@@ -288,7 +288,7 @@
         mcpList.appendChild(el);
       }
     } catch (err) {
-      list.innerHTML = `<div class="panel-card"><p class="muted">Connect to Sayanox Server API in Settings to manage all 20 connectors. (${escapeHtml(err.message)})</p></div>`;
+      list.innerHTML = `<div class="panel-card"><p class="muted">Connect to Sayanox Server API in Settings to manage all 30 connectors. (${escapeHtml(err.message)})</p></div>`;
     }
   }
 
@@ -600,7 +600,7 @@
         $("app-info").textContent = `Sayanox Agent Android v${info.version} (SDK ${info.sdk})`;
       } catch {}
     } else {
-      $("app-info").textContent = "Sayanox Agent Web/Mobile Client v0.3.0";
+      $("app-info").textContent = "Sayanox Agent Web/Mobile Client v0.4.0";
     }
   }
 
@@ -654,6 +654,67 @@
     runQuickConnector("wikipedia", "summary", { topic, lang });
   });
   $("quick-rss-btn").addEventListener("click", () => runQuickConnector("rss", "fetch", { limit: 5 }));
+  $("quick-currency-btn").addEventListener("click", () => runQuickConnector("currency", "convert", { amount: 1, from_currency: "USD", to_currency: "INR" }));
+  $("quick-crypto-btn").addEventListener("click", () => runQuickConnector("crypto", "price", { ids: "bitcoin,ethereum,solana", vs_currencies: "usd,inr" }));
+  $("quick-reddit-btn").addEventListener("click", () => runQuickConnector("reddit", "top", { subreddit: "LocalLLaMA", limit: 5 }));
+  $("kb-add-btn").addEventListener("click", async () => {
+    const title = $("kb-title-input").value.trim() || "Note";
+    const content = $("kb-content-input").value.trim();
+    if (!content) return;
+    try {
+      const res = await fetchJSON(apiUrl("/api/kb/text"), {
+        method: "POST",
+        body: JSON.stringify({ title, content }),
+      });
+      $("kb-title-input").value = "";
+      $("kb-content-input").value = "";
+      notify(`Indexed ${res.chunks} chunk(s)`);
+    } catch (err) {
+      notify("KB error: " + err.message);
+    }
+  });
+  $("kb-search-btn").addEventListener("click", async () => {
+    const q = $("kb-search-input").value.trim();
+    const box = $("kb-results");
+    if (!q) return;
+    box.innerHTML = "";
+    try {
+      const data = await fetchJSON(apiUrl(`/api/kb/search?q=${encodeURIComponent(q)}&limit=4`));
+      const hits = data.results || [];
+      if (!hits.length) {
+        box.innerHTML = `<p class="muted">No KB matches.</p>`;
+        return;
+      }
+      for (const h of hits) {
+        const el = document.createElement("div");
+        el.className = "panel-mini";
+        el.innerHTML = `<strong>${escapeHtml(h.title)}</strong>\n${escapeHtml(h.content.slice(0, 260))}`;
+        box.appendChild(el);
+      }
+    } catch (err) {
+      box.innerHTML = `<p class="muted">${escapeHtml(err.message)}</p>`;
+    }
+  });
+  $("refresh-audit-btn").addEventListener("click", async () => {
+    const box = $("audit-list");
+    box.innerHTML = "";
+    try {
+      const data = await fetchJSON(apiUrl("/api/audit?limit=15"));
+      const events = data.events || [];
+      if (!events.length) {
+        box.innerHTML = `<p class="muted">No tool events recorded yet.</p>`;
+        return;
+      }
+      for (const ev of events) {
+        const el = document.createElement("div");
+        el.className = "panel-mini";
+        el.innerHTML = `<strong>${escapeHtml(ev.tool_name)}</strong> <span class="badge">${escapeHtml(ev.status)}</span> (${ev.duration_ms}ms)`;
+        box.appendChild(el);
+      }
+    } catch (err) {
+      box.innerHTML = `<p class="muted">${escapeHtml(err.message)}</p>`;
+    }
+  });
   $("team-run-btn").addEventListener("click", runTeam);
   $("add-fact-btn").addEventListener("click", addFact);
   $("summarize-btn").addEventListener("click", async () => {

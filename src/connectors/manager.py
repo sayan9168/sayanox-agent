@@ -25,6 +25,18 @@ from .developer import (
     VercelConnector,
     WebhookConnector,
 )
+from .extras import (
+    AirtableConnector,
+    CryptoConnector,
+    CurrencyConnector,
+    DictionaryConnector,
+    GitLabConnector,
+    JiraConnector,
+    RedditConnector,
+    SpotifyConnector,
+    SupabaseConnector,
+    TrelloConnector,
+)
 from .knowledge import (
     RSSConnector,
     WeatherConnector,
@@ -66,9 +78,20 @@ BUILTIN_CONNECTORS: List[Type[BaseConnector]] = [
     HomeAssistantConnector,
     N8NConnector,
     WebhookConnector,
+    # Extended Zero-Key & Cloud Integrations (total 30!)
+    CurrencyConnector,
+    DictionaryConnector,
+    CryptoConnector,
+    RedditConnector,
+    GitLabConnector,
+    JiraConnector,
+    TrelloConnector,
+    AirtableConnector,
+    SupabaseConnector,
+    SpotifyConnector,
 ]
 
-DEFAULT_ENABLED = {"weather", "wikipedia", "rss"}
+DEFAULT_ENABLED = {"weather", "wikipedia", "rss", "currency", "dictionary", "crypto", "reddit"}
 
 
 class ConnectorManager:

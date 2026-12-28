@@ -129,7 +129,7 @@ with gr.Blocks(title="Sayanox Agent", theme=gr.themes.Soft()) as demo:
         refresh_tools = gr.Button("Refresh")
         refresh_tools.click(tools_and_mcp_md, outputs=tools_view)
 
-    with gr.Tab("🔌 Connectors (20)"):
+    with gr.Tab("🔌 Connectors (30)"):
         def connectors_md():
             rows = [
                 f"- {c['icon']} **{c['name']}** (`{c['slug']}`) · _{c['category']}_ · "
@@ -154,6 +154,31 @@ with gr.Blocks(title="Sayanox Agent", theme=gr.themes.Soft()) as demo:
             return res["output"]
 
         wf_btn.click(run_wf, inputs=[wf_select, wf_input], outputs=wf_out)
+
+    with gr.Tab("📚 Knowledge Base & Safety"):
+        kb_title = gr.Textbox(label="Document Title", placeholder="Project Handbook")
+        kb_body = gr.Textbox(label="Document Content", lines=4, placeholder="Paste text to index into local RAG…")
+        kb_save = gr.Button("Index Document", variant="primary")
+        kb_status = gr.Markdown()
+
+        def save_kb(t: str, c: str):
+            if not c.strip():
+                return "_Enter content first._"
+            res = agent.kb.add_document(t or "Untitled", c, source="gradio")
+            return f"Indexed **#{res['id']} {res['title']}** ({res['chunks']} chunks)."
+
+        kb_save.click(save_kb, inputs=[kb_title, kb_body], outputs=kb_status)
+
+        audit_btn = gr.Button("View Recent Audit Log")
+        audit_out = gr.Markdown()
+
+        def load_audit():
+            events = agent.safety.list_audit(limit=20)
+            if not events:
+                return "_No audit events yet._"
+            return "\n".join(f"- `#{e['id']}` **{e['tool_name']}** [{e['status']}] ({e['duration_ms']}ms)" for e in events)
+
+        audit_btn.click(load_audit, outputs=audit_out)
 
 
 if __name__ == "__main__":
