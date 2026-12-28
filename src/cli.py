@@ -26,6 +26,8 @@ reminders_app = typer.Typer(help="Manage local reminders / to-dos")
 schedule_app = typer.Typer(help="Manage scheduled automations")
 kb_app = typer.Typer(help="Manage local RAG document Knowledge Base")
 plugins_app = typer.Typer(help="Manage custom tool plugins")
+backup_app = typer.Typer(help="Export/import full Sayanox backup snapshots")
+personas_app = typer.Typer(help="Switch agent personas / modes")
 app.add_typer(memory_app, name="memory")
 app.add_typer(mcp_app, name="mcp")
 app.add_typer(connectors_app, name="connectors")
@@ -35,6 +37,8 @@ app.add_typer(reminders_app, name="reminders")
 app.add_typer(schedule_app, name="schedule")
 app.add_typer(kb_app, name="kb")
 app.add_typer(plugins_app, name="plugins")
+app.add_typer(backup_app, name="backup")
+app.add_typer(personas_app, name="personas")
 
 console = Console()
 
@@ -483,6 +487,42 @@ def approvals(config: str = typer.Option("config.yaml")):
         return
     for a in items:
         console.print(f"  [#{a['id']}] {a['tool_name']} args={a['arguments']}")
+
+
+@personas_app.command("list")
+def personas_list():
+    """List available agent personas / modes."""
+    from .personas import list_personas
+
+    for p in list_personas():
+        console.print(f"  {p['icon']} [bold]{p['id']}[/bold] — {p['name']}: {p['description']}")
+
+
+@backup_app.command("export")
+def backup_export(
+    output: str = typer.Argument("sayanox_backup.json", help="Output backup JSON file"),
+    config: str = typer.Option("config.yaml"),
+):
+    """Export full portable backup (memory, notes, reminders, KB, scheduled jobs)."""
+    from .backup import export_full_backup
+
+    agent = SayanoxAgent(config_path=config)
+    data = export_full_backup(agent)
+    with open(output, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+    console.print(f"[green]Full backup saved to {output}[/green]")
+
+
+@backup_app.command("import")
+def backup_import(input_file: str, config: str = typer.Option("config.yaml")):
+    """Restore a Sayanox backup JSON snapshot."""
+    from .backup import import_full_backup
+
+    agent = SayanoxAgent(config_path=config)
+    with open(input_file, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    counts = import_full_backup(agent, data)
+    console.print(f"[green]Restored backup:[/green] {counts}")
 
 
 @app.command()

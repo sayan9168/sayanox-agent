@@ -20,6 +20,8 @@ DEFAULT_SENSITIVE_TOOLS = {
     "conn_jira_create_issue",
     "conn_linear_create_issue",
     "conn_webhook_send",
+    "conn_twilio_send_sms",
+    "conn_resend_send_email",
 }
 
 

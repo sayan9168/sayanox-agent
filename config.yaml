@@ -88,8 +88,9 @@ tools:
     - stat
   filesystem_root: "./workspace"
 
-# Built-in Connectors (30 integrations)
-# Zero-key connectors (weather, wikipedia, rss, currency, dictionary, crypto, reddit) are enabled by default.
+# Built-in Connectors (40 integrations)
+# Zero-key connectors (weather, wikipedia, rss, currency, dictionary, crypto, reddit,
+# ip_info, hackernews, github_public, quotes) are enabled by default (11 instant active!).
 # Secrets can also be set via environment variables or dynamically in the Android App / API.
 connectors:
   weather:
@@ -110,6 +111,14 @@ connectors:
   reddit:
     enabled: true
     default_subreddit: "LocalLLaMA"
+  ip_info:
+    enabled: true
+  hackernews:
+    enabled: true
+  github_public:
+    enabled: true
+  quotes:
+    enabled: true
   youtube:
     enabled: false
     # api_key: ""             # env: YOUTUBE_API_KEY (optional for search)
@@ -196,6 +205,27 @@ connectors:
   spotify:
     enabled: false
     # access_token: ""        # env: SPOTIFY_ACCESS_TOKEN
+  cloudflare:
+    enabled: false
+    # api_token: ""           # env: CLOUDFLARE_API_TOKEN
+  netlify:
+    enabled: false
+    # token: ""               # env: NETLIFY_TOKEN
+  huggingface:
+    enabled: false
+    # token: ""               # env: HF_TOKEN (optional for public search)
+  twilio:
+    enabled: false
+    # account_sid: ""         # env: TWILIO_ACCOUNT_SID
+    # auth_token: ""          # env: TWILIO_AUTH_TOKEN
+    # from_number: ""         # env: TWILIO_FROM_NUMBER
+  resend:
+    enabled: false
+    # api_key: ""             # env: RESEND_API_KEY
+    # from_email: ""          # env: RESEND_FROM_EMAIL
+  dropbox:
+    enabled: false
+    # access_token: ""        # env: DROPBOX_ACCESS_TOKEN
 
 mcp:
   enabled: true
@@ -232,6 +262,8 @@ multi_agent:
 server:
   host: "0.0.0.0"
   port: 8000
+  api_key: ""                 # optional; or set env SAYANOX_API_KEY
+  rate_limit_per_minute: 0    # 0 = disabled; e.g. 60 for public deployments
   cors_origins:
     - "*"
 

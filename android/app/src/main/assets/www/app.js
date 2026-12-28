@@ -288,7 +288,7 @@
         mcpList.appendChild(el);
       }
     } catch (err) {
-      list.innerHTML = `<div class="panel-card"><p class="muted">Connect to Sayanox Server API in Settings to manage all 30 connectors. (${escapeHtml(err.message)})</p></div>`;
+      list.innerHTML = `<div class="panel-card"><p class="muted">Connect to Sayanox Server API in Settings to manage all 40 connectors. (${escapeHtml(err.message)})</p></div>`;
     }
   }
 
@@ -600,7 +600,7 @@
         $("app-info").textContent = `Sayanox Agent Android v${info.version} (SDK ${info.sdk})`;
       } catch {}
     } else {
-      $("app-info").textContent = "Sayanox Agent Web/Mobile Client v0.4.0";
+      $("app-info").textContent = "Sayanox Agent Web/Mobile Client v0.5.0";
     }
   }
 
@@ -657,6 +657,36 @@
   $("quick-currency-btn").addEventListener("click", () => runQuickConnector("currency", "convert", { amount: 1, from_currency: "USD", to_currency: "INR" }));
   $("quick-crypto-btn").addEventListener("click", () => runQuickConnector("crypto", "price", { ids: "bitcoin,ethereum,solana", vs_currencies: "usd,inr" }));
   $("quick-reddit-btn").addEventListener("click", () => runQuickConnector("reddit", "top", { subreddit: "LocalLLaMA", limit: 5 }));
+  $("quick-hn-btn").addEventListener("click", () => runQuickConnector("hackernews", "top", { limit: 6 }));
+  $("quick-ip-btn").addEventListener("click", () => runQuickConnector("ip_info", "lookup", {}));
+  $("quick-quote-btn").addEventListener("click", () => runQuickConnector("quotes", "random", {}));
+  $("set-persona-btn").addEventListener("click", async () => {
+    const pid = $("persona-select").value;
+    try {
+      const res = await fetchJSON(apiUrl("/api/personas/set"), {
+        method: "POST",
+        body: JSON.stringify({ persona_id: pid }),
+      });
+      notify(`Persona: ${res.persona.name}`);
+    } catch (err) {
+      notify("Persona error: " + err.message);
+    }
+  });
+  $("export-backup-btn").addEventListener("click", async () => {
+    try {
+      const data = await fetchJSON(apiUrl("/api/backup/export"));
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "sayanox_backup.json";
+      a.click();
+      URL.revokeObjectURL(url);
+      notify("Backup exported");
+    } catch (err) {
+      notify("Backup failed: " + err.message);
+    }
+  });
   $("kb-add-btn").addEventListener("click", async () => {
     const title = $("kb-title-input").value.trim() || "Note";
     const content = $("kb-content-input").value.trim();

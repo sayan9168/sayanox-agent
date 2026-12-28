@@ -92,6 +92,14 @@ async def handle_request(agent: SayanoxAgent, req: Dict[str, Any]) -> Dict[str, 
             result = {"plugins": agent.plugins.list_plugins()}
         elif method == "audit.list":
             result = {"events": agent.safety.list_audit(limit=int(params.get("limit", 30)))}
+        elif method == "personas.list":
+            from .personas import list_personas
+            result = {"active": agent.active_persona, "personas": list_personas()}
+        elif method == "personas.set":
+            result = agent.set_persona(str(params.get("persona_id", "default")))
+        elif method == "backup.export":
+            from .backup import export_full_backup
+            result = export_full_backup(agent)
         elif method == "voice.status":
             result = agent.voice.status()
         elif method == "models.list":
