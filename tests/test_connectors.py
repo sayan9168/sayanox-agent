@@ -18,23 +18,30 @@ def test_mask_secret():
     assert mask_secret("ghp_1234567890abcd") == "gh***cd"
 
 
-def test_all_30_connectors_registered_and_secrets_masked(tmp_path: Path):
+def test_all_40_connectors_registered_and_secrets_masked(tmp_path: Path):
     reg = ToolRegistry()
     mgr = ConnectorManager(registry=reg, state_path=str(tmp_path / "connectors.json"))
 
-    assert len(BUILTIN_CONNECTORS) == 30
-    assert len(mgr.list_status()) == 30
+    assert len(BUILTIN_CONNECTORS) == 40
+    assert len(mgr.list_status()) == 40
     assert len(MCP_CATALOG) == 10
 
-    # Zero-key defaults are immediately active (weather, wikipedia, rss, currency, dictionary, crypto, reddit)
-    assert mgr.active_count() == 7
-    assert "conn_weather_current" in reg.names()
-    assert "conn_wikipedia_summary" in reg.names()
-    assert "conn_rss_fetch" in reg.names()
-    assert "conn_currency_convert" in reg.names()
-    assert "conn_crypto_price" in reg.names()
-    assert "conn_dictionary_define" in reg.names()
-    assert "conn_reddit_top" in reg.names()
+    # Zero-key defaults are immediately active (11 total!)
+    assert mgr.active_count() == 11
+    for tname in [
+        "conn_weather_current",
+        "conn_wikipedia_summary",
+        "conn_rss_fetch",
+        "conn_currency_convert",
+        "conn_crypto_price",
+        "conn_dictionary_define",
+        "conn_reddit_top",
+        "conn_ip_info_lookup",
+        "conn_hackernews_top",
+        "conn_github_public_search",
+        "conn_quotes_random",
+    ]:
+        assert tname in reg.names()
 
     # Configure GitHub and verify secret masking + dynamic tool registration
     meta = mgr.configure(
@@ -46,7 +53,7 @@ def test_all_30_connectors_registered_and_secrets_masked(tmp_path: Path):
     assert "supersecret" not in json.dumps(meta)
     assert meta["config"]["token"] == "gh***45"
     assert "conn_github_list_repos" in reg.names()
-    assert mgr.active_count() == 8
+    assert mgr.active_count() == 12
 
     # Re-submitting masked value does NOT overwrite real secret
     mgr.configure("github", {"token": "gh***45"})

@@ -64,6 +64,12 @@ try:
     class ProfileApplyRequest(BaseModel):
         profile: str = Field(..., min_length=1)
 
+    class PersonaRequest(BaseModel):
+        persona_id: str = Field(..., min_length=1)
+
+    class BackupImportRequest(BaseModel):
+        backup: Dict[str, Any]
+
     class FactRequest(BaseModel):
         fact: str = Field(..., min_length=1)
         category: str = "general"
@@ -130,6 +136,33 @@ def create_app(config_path: str = "config.yaml", agent: Optional[SayanoxAgent] =
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    from .auth import RateLimiter, resolve_api_key, verify_api_key
+    from fastapi import Request
+    from fastapi.responses import JSONResponse
+
+    srv_cfg = sayanox.config.get("server", {})
+    expected_api_key = resolve_api_key(srv_cfg.get("api_key"))
+    limiter = RateLimiter(int(srv_cfg.get("rate_limit_per_minute", 0)))
+
+    @app.middleware("http")
+    async def security_and_auth(request: Request, call_next):
+        path = request.url.path
+        if path.startswith("/api/") and path != "/api/health":
+            client_ip = request.client.host if request.client else "unknown"
+            if not limiter.allow(client_ip):
+                return JSONResponse(status_code=429, content={"detail": "Rate limit exceeded"})
+            if not verify_api_key(
+                expected_api_key,
+                auth_header=request.headers.get("authorization", ""),
+                x_api_key=request.headers.get("x-api-key", ""),
+            ):
+                return JSONResponse(status_code=401, content={"detail": "Invalid or missing API key"})
+
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        return response
 
     www_dir = Path(__file__).resolve().parents[1] / "android" / "app" / "src" / "main" / "assets" / "www"
 
@@ -415,6 +448,34 @@ def create_app(config_path: str = "config.yaml", agent: Optional[SayanoxAgent] =
         sayanox.safety.resolve_approval(approval_id, "rejected", "Rejected by user")
         sayanox.safety.log_event(item["tool_name"], item["arguments"], status="rejected")
         return {"ok": True}
+
+    # ---- Personas ----
+    @app.get("/api/personas")
+    async def api_list_personas():
+        from .personas import list_personas
+
+        return {"active": sayanox.active_persona, "personas": list_personas()}
+
+    @app.post("/api/personas/set")
+    async def api_set_persona(req: PersonaRequest):
+        try:
+            persona = sayanox.set_persona(req.persona_id)
+            return {"ok": True, "persona": persona}
+        except KeyError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+
+    # ---- Full Backup & Restore ----
+    @app.get("/api/backup/export")
+    async def api_backup_export():
+        from .backup import export_full_backup
+
+        return export_full_backup(sayanox)
+
+    @app.post("/api/backup/import")
+    async def api_backup_import(req: BackupImportRequest):
+        from .backup import import_full_backup
+
+        return {"ok": True, "imported": import_full_backup(sayanox, req.backup)}
 
     @app.get("/api/tools")
     async def list_tools():

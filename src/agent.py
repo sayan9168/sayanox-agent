@@ -137,7 +137,16 @@ class SayanoxAgent:
             "system_prompt",
             "You are a helpful local AI agent.",
         )
+        self.active_persona = "default"
         self._initialized = False
+
+    def set_persona(self, persona_id: str) -> Dict[str, str]:
+        from .personas import get_persona
+
+        persona = get_persona(persona_id)
+        self.active_persona = persona["id"]
+        self.system_prompt = persona["system_prompt"]
+        return persona
 
     @property
     def llm(self) -> LLMBackend:
@@ -391,6 +400,7 @@ class SayanoxAgent:
             },
             "knowledge_base": self.kb.stats(),
             "plugins": len(self.plugins.list_plugins()),
+            "persona": self.active_persona,
             "safety": {
                 "approval_mode": self.safety.approval_mode,
                 "pending_approvals": len(self.safety.list_approvals("pending")),

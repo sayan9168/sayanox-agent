@@ -129,7 +129,7 @@ with gr.Blocks(title="Sayanox Agent", theme=gr.themes.Soft()) as demo:
         refresh_tools = gr.Button("Refresh")
         refresh_tools.click(tools_and_mcp_md, outputs=tools_view)
 
-    with gr.Tab("🔌 Connectors (30)"):
+    with gr.Tab("🔌 Connectors (40)"):
         def connectors_md():
             rows = [
                 f"- {c['icon']} **{c['name']}** (`{c['slug']}`) · _{c['category']}_ · "
@@ -179,6 +179,20 @@ with gr.Blocks(title="Sayanox Agent", theme=gr.themes.Soft()) as demo:
             return "\n".join(f"- `#{e['id']}` **{e['tool_name']}** [{e['status']}] ({e['duration_ms']}ms)" for e in events)
 
         audit_btn.click(load_audit, outputs=audit_out)
+
+    with gr.Tab("🎭 Personas"):
+        from src.personas import list_personas
+
+        persona_choices = [p["id"] for p in list_personas()]
+        persona_dd = gr.Dropdown(persona_choices, value=agent.active_persona, label="Select Agent Persona")
+        persona_btn = gr.Button("Apply Persona", variant="primary")
+        persona_status = gr.Markdown()
+
+        def apply_p(pid: str):
+            p = agent.set_persona(pid)
+            return f"Active persona: {p['icon']} **{p['name']}** — {p['description']}"
+
+        persona_btn.click(apply_p, inputs=persona_dd, outputs=persona_status)
 
 
 if __name__ == "__main__":

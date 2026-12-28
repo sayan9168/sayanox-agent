@@ -10,6 +10,18 @@ from loguru import logger
 
 from ..tools.base import ToolRegistry
 from .base import BaseConnector
+from .cloud_more import (
+    CloudflareConnector,
+    DropboxConnector,
+    GitHubPublicConnector,
+    HackerNewsConnector,
+    HuggingFaceConnector,
+    IPInfoConnector,
+    NetlifyConnector,
+    QuotesConnector,
+    ResendConnector,
+    TwilioConnector,
+)
 from .communication import (
     DiscordConnector,
     GmailConnector,
@@ -89,9 +101,32 @@ BUILTIN_CONNECTORS: List[Type[BaseConnector]] = [
     AirtableConnector,
     SupabaseConnector,
     SpotifyConnector,
+    # v0.5.0 Cloud & Zero-Key Pack (total 40!)
+    IPInfoConnector,
+    HackerNewsConnector,
+    GitHubPublicConnector,
+    QuotesConnector,
+    CloudflareConnector,
+    NetlifyConnector,
+    HuggingFaceConnector,
+    TwilioConnector,
+    ResendConnector,
+    DropboxConnector,
 ]
 
-DEFAULT_ENABLED = {"weather", "wikipedia", "rss", "currency", "dictionary", "crypto", "reddit"}
+DEFAULT_ENABLED = {
+    "weather",
+    "wikipedia",
+    "rss",
+    "currency",
+    "dictionary",
+    "crypto",
+    "reddit",
+    "ip_info",
+    "hackernews",
+    "github_public",
+    "quotes",
+}
 
 
 class ConnectorManager:

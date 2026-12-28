@@ -16,7 +16,10 @@ Built by [Sayan Mahata](https://github.com/sayan9168) (Sayanox).
 - **Voice input & output** – local STT (`faster-whisper`, `openai-whisper`, `whisper.cpp`) and local TTS (`pyttsx3`, `piper`, `espeak-ng`, `termux-tts-speak`)
 - **Multi-agent orchestration** – Planner, Researcher, Coder & Reviewer specialists (`sequential` or `parallel` mode)
 - **Built-in sandboxed tools (12)** – filesystem (`./workspace` strictly jailed), safe shell whitelist, DuckDuckGo web search, safe `web_fetch` (blocks private IPs), math calculator, timezone datetime, memory search, `knowledge_search` (local RAG), persistent `notes`, `reminders`, `system_info`, and offline `text_utils`
-- **30 App & Service Connectors (`src/connectors/`)** – 7 zero-key instant-ready (**Weather**, **Wikipedia EN/বাংলা**, **RSS/Atom**, **Currency**, **Dictionary**, **Crypto**, **Reddit**) plus **Gmail/IMAP+SMTP**, **Telegram**, **Discord**, **Slack**, **WhatsApp**, **GitHub**, **GitLab**, **Vercel**, **Docker**, **Supabase**, **Notion**, **Google Calendar**, **Google Drive**, **Linear**, **Jira**, **Trello**, **Airtable**, **Todoist**, **Spotify**, **YouTube**, **Home Assistant**, **n8n**, and **Custom Webhook** — plus a **10-template MCP Catalog**
+- **40 App & Service Connectors (`src/connectors/`)** – 11 zero-key instant-ready (**Weather**, **Wikipedia EN/বাংলা**, **RSS/Atom**, **Currency**, **Dictionary**, **Crypto**, **Reddit**, **IP Info**, **Hacker News**, **GitHub Public Search**, **Quotes**) plus **Gmail/IMAP+SMTP**, **Resend**, **Twilio SMS**, **Telegram**, **Discord**, **Slack**, **WhatsApp**, **GitHub**, **GitLab**, **Vercel**, **Netlify**, **Cloudflare**, **Docker**, **Hugging Face**, **Supabase**, **Notion**, **Google Calendar**, **Google Drive**, **Dropbox**, **Linear**, **Jira**, **Trello**, **Airtable**, **Todoist**, **Spotify**, **YouTube**, **Home Assistant**, **n8n**, and **Custom Webhook** — plus a **10-template MCP Catalog**
+- **Agent Personas (`src/personas.py`)** – instant switch between `default`, `developer`, `tutor`, `researcher`, `executive`, and `bengali` (বাংলা সহায়ক)
+- **Full Backup & Restore (`src/backup.py`)** – portable JSON snapshot of memory, notes, reminders, KB docs & scheduled jobs
+- **API Auth, Rate Limiting & Security Headers (`src/auth.py`)** – optional `SAYANOX_API_KEY` Bearer / `X-API-Key` auth + per-IP rate limiting for public deployments
 - **Local RAG Knowledge Base (`src/knowledge.py`)** – ingest `.txt`, `.md`, `.py`, `.json`, `.csv`, `.yaml`, `.html`, and optional `.pdf` into SQLite chunked search with automatic chat context injection
 - **Plugin Hot-Loader (`src/plugins.py`)** – drop custom Python tools into `./plugins/` with safe error isolation
 - **Safety, Audit Log & Human-in-the-Loop Approvals (`src/safety.py`)** – secret-redacted SQLite audit log and optional `confirm` approval queue for sensitive sends/deletes
@@ -24,7 +27,8 @@ Built by [Sayan Mahata](https://github.com/sayan9168) (Sayanox).
 - **8 Reusable Workflows (`src/workflows.py`)** – Daily Briefing, Code Review, Research Report, Email Draft, Bengali ↔ English, Study Planner, Project Spec, Meeting Summary
 - **Task Scheduler (`src/scheduler.py`)** – persistent SQLite recurring/one-shot automations
 - **Multi-Session Memory** – separate conversation sessions alongside shared long-term facts & summaries
-- **Multiple interfaces** – CLI (`sayanox`), Gradio Web UI (`web/app.py`), FastAPI REST server (`sayanox serve`), and **Android APK v0.4** (`android/`)
+- **Multiple interfaces** – CLI (`sayanox`), Gradio Web UI (`web/app.py`), FastAPI REST server (`sayanox serve`), and **Android APK v0.5** (`android/`)
+- **Release Automation** – `.github/workflows/release.yml` (Python wheel/sdist) + `android-apk.yml` (APK on tags) + `Makefile` shortcuts
 - **Android / Termux friendly** – lightweight `requirements-termux.txt`, one-click Termux installer, native Android APK built via GitHub Actions
 - **Docker + one-click installers** – `Dockerfile`, `docker-compose.yml`, `scripts/install.sh`, `scripts/install.ps1`, `scripts/termux-install.sh`
 - **Sayanox language bindings** – Python SDK + `@sayanox_tool` decorator, zero-dependency JS/TS SDK, and stdio JSON-RPC bridge for any language

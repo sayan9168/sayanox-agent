@@ -29,8 +29,8 @@
         <div class="messages" id="messages">
           <div class="welcome-card">
             <div class="welcome-icon">✦</div>
-            <h2>নমস্কার! Sayanox Agent v0.4</h2>
-            <p>30 Connectors, Local RAG Knowledge Base, Plugins, Safety Audit, Workflows, Multi-Agent Team, Voice &amp; MCP.</p>
+            <h2>নমস্কার! Sayanox Agent v0.5</h2>
+            <p>40 Connectors, Personas, Local RAG, Full Backup, Plugins, Safety Audit, Voice &amp; MCP.</p>
             <div class="chip-row">
               <button class="chip" data-prompt="আজকের তারিখ ও সময় কী?">আজকের তারিখ</button>
               <button class="chip" data-prompt="What is the weather in Kolkata?">Weather</button>
@@ -50,10 +50,10 @@
       <section class="tab-panel" id="tab-connectors">
         <div class="panel-card">
           <div class="row-gap" style="justify-content:space-between">
-            <h3>Connectors (30)</h3>
+            <h3>Connectors (40)</h3>
             <span class="badge" id="connector-count-badge">0 active</span>
           </div>
-          <p class="muted">30 built-in integrations including 7 instant zero-key tools (Weather, Wiki, RSS, Currency, Dictionary, Crypto, Reddit).</p>
+          <p class="muted">40 built-in integrations including 11 instant zero-key tools (Weather, Wiki, RSS, Currency, Dictionary, Crypto, Reddit, HN, IP, GitHub Search, Quotes).</p>
           <div class="row-gap">
             <input type="text" id="conn-search" placeholder="Search connectors…" />
             <select id="conn-category">
@@ -72,6 +72,9 @@
             <button class="chip" id="quick-currency-btn">💱 USD→INR</button>
             <button class="chip" id="quick-crypto-btn">🪙 Crypto</button>
             <button class="chip" id="quick-reddit-btn">👽 Reddit</button>
+            <button class="chip" id="quick-hn-btn">🟧 HN Top</button>
+            <button class="chip" id="quick-ip-btn">🌍 IP Info</button>
+            <button class="chip" id="quick-quote-btn">💭 Quote</button>
             <button class="chip" id="refresh-conn-btn">↻ Refresh</button>
           </div>
           <div id="quick-conn-output" class="panel-mini hidden"></div>
@@ -220,6 +223,22 @@
             <button class="secondary-btn" id="clear-chat-btn">Clear Local Chat</button>
           </div>
           <p class="muted mt-sm" id="app-info"></p>
+        </div>
+
+        <div class="panel-card">
+          <h4>Agent Persona &amp; Full Backup</h4>
+          <div class="row-gap">
+            <select id="persona-select">
+              <option value="default">✦ Sayanox Assistant</option>
+              <option value="developer">💻 Senior Engineer</option>
+              <option value="tutor">🎓 Friendly Tutor</option>
+              <option value="researcher">🔬 Research Analyst</option>
+              <option value="executive">📋 Chief of Staff</option>
+              <option value="bengali">🌿 বাংলা সহায়ক</option>
+            </select>
+            <button class="primary-btn" id="set-persona-btn">Apply</button>
+          </div>
+          <button class="secondary-btn mt-sm" id="export-backup-btn">Export Full Backup (JSON)</button>
         </div>
 
         <div class="panel-card">
