@@ -29,15 +29,29 @@
         <div class="messages" id="messages">
           <div class="welcome-card">
             <div class="welcome-icon">✦</div>
-            <h2>নমস্কার! Sayanox Agent v0.5.1</h2>
-            <p>40 Connectors, Personas, Local RAG, Full Backup, Plugins, Safety Audit, Voice &amp; MCP.</p>
+            <h2>নমস্কার! Sayanox Agent v0.6.0</h2>
+            <p>✦ Jarvis Mode — বললেই app খুলবে, tap/type/scroll করবে। সাথে 40 Connectors, Personas, Local RAG, Backup, Voice &amp; MCP।</p>
             <div class="chip-row">
               <button class="chip" data-prompt="আজকের তারিখ ও সময় কী?">আজকের তারিখ</button>
               <button class="chip" data-prompt="What is the weather in Kolkata?">Weather</button>
-              <button class="chip" data-prompt="Search Wikipedia in Bengali for পশ্চিমবঙ্গ">বাংলা Wiki</button>
-              <button class="chip" data-prompt="Calculate sqrt(256) * 12">Math Test</button>
+              <button class="chip" data-prompt="YouTube খোলো">▶️ YouTube খোলো</button>
+              <button class="chip" data-prompt="Jarvis WhatsApp open koro">📱 WhatsApp খোলো</button>
+              <button class="chip" data-prompt="Home e jao">🏠 Home</button>
+              <button class="chip" data-prompt="Screen e ki ache dekho">📖 Screen পড়ো</button>
             </div>
           </div>
+        </div>
+        <div class="panel-card jarvis-panel">
+          <div class="row-gap" style="justify-content:space-between">
+            <h3>✦ Jarvis Mode</h3>
+            <span class="badge" id="jarvis-status">checking…</span>
+          </div>
+          <p class="muted">🎤-এ বলুন: <em>"Jarvis YouTube খোলো"</em>, <em>"WhatsApp open koro"</em>, <em>"tap Search"</em>, <em>"type hello"</em>, <em>"scroll down"</em>, <em>"back"</em>, <em>"home e jao"</em> — অথবা নিচে type করে Send চাপুন।</p>
+          <div class="row-gap">
+            <button class="primary-btn" id="jarvis-say-btn">🎤 Jarvis, বলুন…</button>
+            <button class="secondary-btn" id="jarvis-a11y-btn">⚡ Enable Jarvis Control</button>
+          </div>
+          <p class="muted mt-sm">App খোলা সরাসরি কাজ করে। Tap / Type / Screen-read-এর জন্য Android Accessibility-তে <strong>Sayanox Jarvis Control</strong> ON করুন (উপরের বাটনে Settings খুলবে)।</p>
         </div>
         <div class="composer">
           <button class="circle-btn" id="mic-btn" title="Voice Input" aria-label="Voice Input">🎤</button>
@@ -49,11 +63,21 @@
       <!-- Connectors Tab (20 Integrations + MCP Catalog) -->
       <section class="tab-panel" id="tab-connectors">
         <div class="panel-card">
+          <h3>📱 Phone Apps — Jarvis</h3>
+          <p class="muted">এই phone-এ install থাকা সব app। Tap করলেই Jarvis সেই app খুলে দেবে — server লাগবে না।</p>
+          <div class="row-gap">
+            <input type="text" id="jarvis-app-search" placeholder="Search installed apps…" />
+            <button class="primary-btn" id="jarvis-apps-btn">Load Apps</button>
+          </div>
+          <div id="jarvis-apps-list" class="chip-row mt-sm"></div>
+        </div>
+
+        <div class="panel-card">
           <div class="row-gap" style="justify-content:space-between">
             <h3>Connectors (40)</h3>
             <span class="badge" id="connector-count-badge">0 active</span>
           </div>
-          <p class="muted">40 built-in integrations including 11 instant zero-key tools (Weather, Wiki, RSS, Currency, Dictionary, Crypto, Reddit, HN, IP, GitHub Search, Quotes).</p>
+          <p class="muted">40 built-in integrations including 11 instant zero-key tools (Weather, Wiki, RSS, Currency, Dictionary, Crypto, Reddit, HN, IP, GitHub Search, Quotes). Live execution-এর জন্য Termux-এ <code>sayanox serve</code> চালু করে Settings → Sayanox Server URL-এ <code>http://127.0.0.1:8000</code> রাখুন — server off থাকলেও catalog আর ⚡ quick actions (Weather/Wiki/Currency…) এখান থেকে সরাসরি চলবে।</p>
           <div class="row-gap">
             <input type="text" id="conn-search" placeholder="Search connectors…" />
             <select id="conn-category">
@@ -193,14 +217,18 @@
             <option value="openai">OpenAI-Compatible (llama.cpp / LM Studio / vLLM)</option>
           </select>
 
-          <label class="field-label">Endpoint URL</label>
-          <input type="url" id="setting-url" placeholder="http://127.0.0.1:8000" />
+          <label class="field-label">LLM Endpoint URL (chat model-এর জন্য)</label>
+          <input type="url" id="setting-url" placeholder="http://127.0.0.1:8080 (llama.cpp) / http://127.0.0.1:8000 (Sayanox Server)" />
           <div class="chip-row mt-sm">
-            <button class="chip" data-url="http://127.0.0.1:8000" data-mode="server">Termux :8000</button>
+            <button class="chip" data-url="http://127.0.0.1:8000" data-mode="server" data-serverurl="http://127.0.0.1:8000">Termux :8000</button>
             <button class="chip" data-url="http://127.0.0.1:8080" data-mode="openai" data-apikey="" data-model="local">llama.cpp :8080</button>
             <button class="chip" data-url="http://127.0.0.1:11434" data-mode="ollama">Ollama :11434</button>
-            <button class="chip" data-url="http://10.0.2.2:8000" data-mode="server">Emulator :8000</button>
+            <button class="chip" data-url="http://10.0.2.2:8000" data-mode="server" data-serverurl="http://10.0.2.2:8000">Emulator :8000</button>
           </div>
+
+          <label class="field-label">Sayanox Server URL (Connectors / Tools / Memory-এর জন্য)</label>
+          <input type="url" id="setting-serverurl" placeholder="http://127.0.0.1:8000" />
+          <p class="muted">llama.cpp/Ollama mode-এ chat সরাসরি model থেকে হবে, কিন্তু Connectors tab-এর live execution-এর জন্য Termux-এ <code>sayanox serve</code> চালিয়ে এই URL-এ রাখুন। Server off থাকলে built-in catalog দেখাবে (404 error আর দেখাবে না)।</p>
 
           <label class="field-label">Model Name</label>
           <input type="text" id="setting-model" placeholder="qwen2.5:7b (or local for llama.cpp)" />
@@ -217,6 +245,16 @@
           <label class="toggle-row">
             <span>Auto-speak replies (TTS)</span>
             <input type="checkbox" id="setting-autospeak" />
+          </label>
+
+          <label class="toggle-row">
+            <span>✦ Jarvis Mode (বললেই app খোলো / tap / type / scroll)</span>
+            <input type="checkbox" id="setting-jarvis" checked />
+          </label>
+
+          <label class="toggle-row">
+            <span>Jarvis-এর confirmation গলা দিয়ে বলবে (TTS)</span>
+            <input type="checkbox" id="setting-jarvis-speak" checked />
           </label>
 
           <div class="row-gap mt-md">

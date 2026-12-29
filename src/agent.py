@@ -20,6 +20,7 @@ from .scheduler import TaskScheduler
 from .tools import (
     CalculatorTool,
     DateTimeTool,
+    DeviceActionTool,
     FilesystemTool,
     MemorySearchTool,
     NotesTool,
@@ -137,6 +138,15 @@ class SayanoxAgent:
             "system_prompt",
             "You are a helpful local AI agent.",
         )
+        self.system_prompt += (
+            " You can also control the user's Android phone like Jarvis when "
+            "they chat from the Sayanox app: use the device_action tool (or emit "
+            "a [[SAYANOX_ACTION:open_app:YouTube]] style tag) to open apps, open "
+            "URLs, dial numbers (dialer opens for confirmation), tap visible "
+            "on-screen text, type into the focused field, scroll, go Home/Back, "
+            "read the screen, or open Android settings screens. Always briefly "
+            "confirm in words what you are doing on the phone."
+        )
         self.active_persona = "default"
         self._initialized = False
 
@@ -145,7 +155,11 @@ class SayanoxAgent:
 
         persona = get_persona(persona_id)
         self.active_persona = persona["id"]
-        self.system_prompt = persona["system_prompt"]
+        self.system_prompt = persona["system_prompt"] + (
+            " You can also control the user's Android phone like Jarvis via "
+            "the device_action tool / [[SAYANOX_ACTION:...]] tags when they "
+            "chat from the Sayanox Android app, and briefly confirm actions."
+        )
         return persona
 
     @property
@@ -215,6 +229,8 @@ class SayanoxAgent:
             self.tools.register(SystemInfoTool())
         if "text_utils" in enabled:
             self.tools.register(TextUtilsTool())
+        # Jarvis device actions: always available; executed by the Android app.
+        self.tools.register(DeviceActionTool())
 
         logger.info(f"Registered tools: {self.tools.names()}")
 

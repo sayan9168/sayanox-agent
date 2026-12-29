@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Sayanox Agent</string>
+    <string name="jarvis_accessibility_desc">Sayanox Jarvis Control lets Sayanox Agent read visible screen text and perform taps, typing and scrolling only when you ask it to (for example: "open YouTube", "tap Search", "type hello"). You can turn this off anytime in Android Accessibility settings.</string>
 </resources>
