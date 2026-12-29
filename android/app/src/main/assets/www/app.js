@@ -13,7 +13,7 @@
       ? window.location.origin
       : "http://127.0.0.1:8000",
     model: "qwen2.5:7b",
-    apiKey: "lm-studio",
+    apiKey: "",
     lang: "en-US",
     autoSpeak: false,
     theme: "dark",
@@ -106,18 +106,92 @@
     return settings.url.replace(/\/+$/, "") + path;
   }
 
+  function normalizeOpenAIBase(rawUrl) {
+    let u = String(rawUrl || "").trim().replace(/\/+$/, "");
+    u = u.replace(/\/v1\/chat\/completions$/i, "");
+    u = u.replace(/\/chat\/completions$/i, "");
+    u = u.replace(/\/v1\/completions$/i, "");
+    u = u.replace(/\/v1\/models$/i, "");
+    u = u.replace(/\/+$/, "");
+    if (!u.endsWith("/v1")) u += "/v1";
+    return u;
+  }
+
+  function buildChatErrorHint(errMsg) {
+    const msg = String(errMsg || "");
+    if (/HTTP 404/i.test(msg)) {
+      return "Tip: Check Settings → Mode (use 'OpenAI-Compatible' for llama.cpp / llama-server) and Endpoint URL (use http://127.0.0.1:8080, not /chat/completions).";
+    }
+    if (/HTTP 401/i.test(msg)) {
+      return "Tip: Check Settings → API Key (leave empty if llama-server has no --api-key).";
+    }
+    if (/HTTP (400|500)/i.test(msg)) {
+      return "Tip: Start llama-server with --jinja and enough context (-c 2048 or 4096), or verify the Model Name.";
+    }
+    if (/timeout|abort|timed out/i.test(msg)) {
+      return "Tip: Local model took too long (>180s). Try a smaller GGUF model or lower context (-c 1024/2048).";
+    }
+    return "Tip: Make sure Termux llama-server is running on --host 127.0.0.1 --port 8080 (with Termux not killed in background).";
+  }
+
+  const pendingNativeHttp = new Map();
+  let nativeHttpSeq = 0;
+
+  window.__sayanoxHttpCallback = function (reqId, payloadStr) {
+    const entry = pendingNativeHttp.get(reqId);
+    if (!entry) return;
+    pendingNativeHttp.delete(reqId);
+    clearTimeout(entry.timer);
+    try {
+      const res = typeof payloadStr === "string" ? JSON.parse(payloadStr) : payloadStr;
+      if (res.error) {
+        entry.reject(new Error(res.error));
+      } else if (!res.ok) {
+        entry.reject(new Error(`HTTP ${res.status}: ${String(res.body || "").slice(0, 220)}`));
+      } else {
+        entry.resolve(JSON.parse(res.body || "{}"));
+      }
+    } catch (e) {
+      entry.reject(e);
+    }
+  };
+
   async function fetchJSON(url, opts = {}) {
+    const timeoutMs = Number(opts.timeoutMs || 180000);
+    const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
+    const method = (opts.method || "GET").toUpperCase();
+    const body = typeof opts.body === "string" ? opts.body : "";
+
+    // Prefer native Android HTTP bridge inside APK to avoid WebView file:// CORS blocks on Termux llama-server
+    if (window.SayanoxNative && typeof window.SayanoxNative.httpRequest === "function") {
+      return new Promise((resolve, reject) => {
+        const reqId = `req_${++nativeHttpSeq}_${Date.now()}`;
+        const timer = setTimeout(() => {
+          pendingNativeHttp.delete(reqId);
+          reject(new Error(`Request timeout after ${Math.round(timeoutMs / 1000)}s`));
+        }, timeoutMs + 2000);
+        pendingNativeHttp.set(reqId, { resolve, reject, timer });
+        try {
+          window.SayanoxNative.httpRequest(reqId, method, url, JSON.stringify(headers), body, timeoutMs);
+        } catch (err) {
+          pendingNativeHttp.delete(reqId);
+          clearTimeout(timer);
+          reject(err);
+        }
+      });
+    }
+
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 90000);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const resp = await fetch(url, {
         ...opts,
         signal: controller.signal,
-        headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+        headers,
       });
       if (!resp.ok) {
-        const body = await resp.text();
-        throw new Error(`HTTP ${resp.status}: ${body.slice(0, 200)}`);
+        const text = await resp.text();
+        throw new Error(`HTTP ${resp.status}: ${text.slice(0, 220)}`);
       }
       return await resp.json();
     } finally {
@@ -167,17 +241,31 @@
     const statusEl = $("connection-status");
     try {
       if (settings.mode === "server") {
-        const data = await fetchJSON(apiUrl("/api/health"));
+        const data = await fetchJSON(apiUrl("/api/health"), { timeoutMs: 8000 });
         const activeConn = data.connectors ? data.connectors.active : 0;
         statusEl.textContent = `Online · ${data.model} · ${activeConn} apps`;
         statusEl.classList.add("online");
       } else if (settings.mode === "ollama") {
-        const data = await fetchJSON(apiUrl("/api/tags"));
+        const data = await fetchJSON(apiUrl("/api/tags"), { timeoutMs: 8000 });
         statusEl.textContent = `Ollama · ${(data.models || []).length} models`;
         statusEl.classList.add("online");
       } else {
-        statusEl.textContent = `OpenAI-compat · ${settings.model}`;
-        statusEl.classList.add("online");
+        const base = normalizeOpenAIBase(settings.url);
+        const key = (settings.apiKey || "").trim();
+        const headers = key ? { Authorization: `Bearer ${key}` } : {};
+        try {
+          const data = await fetchJSON(`${base}/models`, { headers, timeoutMs: 8000 });
+          const modelList = Array.isArray(data.data) ? data.data : [];
+          const activeModel = (modelList[0] && modelList[0].id) || settings.model || "local";
+          statusEl.textContent = `Online · ${activeModel}`;
+          statusEl.classList.add("online");
+        } catch {
+          // Fallback for llama-server /health endpoint
+          const root = base.replace(/\/v1$/, "");
+          await fetchJSON(`${root}/health`, { timeoutMs: 8000 });
+          statusEl.textContent = `Online · ${settings.model || "llama.cpp"}`;
+          statusEl.classList.add("online");
+        }
       }
     } catch {
       statusEl.textContent = "Offline / unreachable";
@@ -219,19 +307,20 @@
         });
         reply = (data.message && data.message.content) || "(empty response)";
       } else {
-        const base = settings.url.replace(/\/+$/, "").endsWith("/v1")
-          ? settings.url.replace(/\/+$/, "")
-          : settings.url.replace(/\/+$/, "") + "/v1";
+        const base = normalizeOpenAIBase(settings.url);
+        const key = (settings.apiKey || "").trim();
         const msgs = chatHistory
           .filter((m) => m.role === "user" || m.role === "assistant")
           .slice(-16)
           .map((m) => ({ role: m.role, content: m.content }));
         const data = await fetchJSON(`${base}/chat/completions`, {
           method: "POST",
-          headers: settings.apiKey ? { Authorization: `Bearer ${settings.apiKey}` } : {},
-          body: JSON.stringify({ model: settings.model, messages: msgs }),
+          timeoutMs: 180000,
+          headers: key ? { Authorization: `Bearer ${key}` } : {},
+          body: JSON.stringify({ model: settings.model || "local", messages: msgs, stream: false }),
         });
-        reply = data.choices?.[0]?.message?.content || "(empty response)";
+        const msgObj = data.choices?.[0]?.message || {};
+        reply = msgObj.content || msgObj.reasoning_content || "(empty response)";
       }
 
       thinkingEl.remove();
@@ -239,7 +328,7 @@
       if (settings.autoSpeak) speakText(reply);
     } catch (err) {
       thinkingEl.remove();
-      appendMessage("assistant", `Connection error: ${err.message}\n\nTip: Check Settings → Endpoint URL.`);
+      appendMessage("assistant", `Connection error: ${err.message}\n\n${buildChatErrorHint(err.message)}`);
     } finally {
       sending = false;
       $("send-btn").disabled = false;
@@ -600,7 +689,7 @@
         $("app-info").textContent = `Sayanox Agent Android v${info.version} (SDK ${info.sdk})`;
       } catch {}
     } else {
-      $("app-info").textContent = "Sayanox Agent Web/Mobile Client v0.5.0";
+      $("app-info").textContent = "Sayanox Agent Web/Mobile Client v0.5.1";
     }
   }
 
@@ -626,6 +715,8 @@
     btn.addEventListener("click", () => {
       $("setting-url").value = btn.dataset.url;
       if (btn.dataset.mode) $("setting-mode").value = btn.dataset.mode;
+    if (btn.dataset.apikey !== undefined) $("setting-apikey").value = btn.dataset.apikey;
+    if (btn.dataset.model) $("setting-model").value = btn.dataset.model;
     });
   });
 

@@ -28,7 +28,11 @@ class LLMBackend:
     ):
         self.provider = provider.lower()
         self.model = model
-        self.base_url = base_url.rstrip("/")
+        cleaned_url = base_url.rstrip("/")
+        for suffix in ("/v1/chat/completions", "/chat/completions", "/v1/completions"):
+            if cleaned_url.lower().endswith(suffix):
+                cleaned_url = cleaned_url[: -len(suffix)].rstrip("/")
+        self.base_url = cleaned_url
         self.api_key = api_key
         self.temperature = temperature
         self.max_tokens = max_tokens
@@ -157,14 +161,30 @@ class LLMBackend:
 
         if stream:
             async def generator():
-                stream_resp = await self.client.chat.completions.create(**kwargs)
+                try:
+                    stream_resp = await self.client.chat.completions.create(**kwargs)
+                except Exception as e:
+                    if tools and ("400" in str(e) or "500" in str(e) or "jinja" in str(e).lower() or "tool" in str(e).lower()):
+                        logger.warning(f"LLM backend rejected tools ({e}); retrying stream without tools")
+                        retry_kwargs = {k: v for k, v in kwargs.items() if k not in ("tools", "tool_choice")}
+                        stream_resp = await self.client.chat.completions.create(**retry_kwargs)
+                    else:
+                        raise
                 async for chunk in stream_resp:
                     delta = chunk.choices[0].delta
                     if delta.content:
                         yield delta.content
             return generator()
         else:
-            resp = await self.client.chat.completions.create(**kwargs)
+            try:
+                resp = await self.client.chat.completions.create(**kwargs)
+            except Exception as e:
+                if tools and ("400" in str(e) or "500" in str(e) or "jinja" in str(e).lower() or "tool" in str(e).lower()):
+                    logger.warning(f"LLM backend rejected tools ({e}); retrying without tools")
+                    retry_kwargs = {k: v for k, v in kwargs.items() if k not in ("tools", "tool_choice")}
+                    resp = await self.client.chat.completions.create(**retry_kwargs)
+                else:
+                    raise
             choice = resp.choices[0].message
             tool_calls = None
             if choice.tool_calls:
@@ -179,8 +199,9 @@ class LLMBackend:
                     }
                     for tc in choice.tool_calls
                 ]
+            content = choice.content or getattr(choice, "reasoning_content", None) or ""
             return {
-                "content": choice.content or "",
+                "content": content,
                 "tool_calls": tool_calls,
                 "role": "assistant",
             }
@@ -193,7 +214,7 @@ class LLMBackend:
     ):
         """Pure-httpx OpenAI-compatible client (works on Termux without the openai package)."""
         v1_url = self.base_url if self.base_url.endswith("/v1") else f"{self.base_url}/v1"
-        headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+        headers = {"Authorization": f"Bearer {self.api_key}"} if (self.api_key or "").strip() else {}
         payload: Dict[str, Any] = {
             "model": self.model,
             "messages": messages,
@@ -205,13 +226,20 @@ class LLMBackend:
             payload["tools"] = tools
             payload["tool_choice"] = "auto"
 
-        async with httpx.AsyncClient(timeout=120.0) as client:
+        async with httpx.AsyncClient(timeout=180.0) as client:
             resp = await client.post(f"{v1_url}/chat/completions", json=payload, headers=headers)
+            if tools and resp.status_code in (400, 422, 500):
+                logger.warning(
+                    f"OpenAI-compatible backend returned HTTP {resp.status_code} with tools "
+                    "(e.g. llama-server without --jinja); retrying without tools"
+                )
+                payload_no_tools = {k: v for k, v in payload.items() if k not in ("tools", "tool_choice")}
+                resp = await client.post(f"{v1_url}/chat/completions", json=payload_no_tools, headers=headers)
             resp.raise_for_status()
             data = resp.json()
             msg = (data.get("choices") or [{}])[0].get("message", {})
             return {
-                "content": msg.get("content") or "",
+                "content": msg.get("content") or msg.get("reasoning_content") or "",
                 "tool_calls": msg.get("tool_calls"),
                 "role": msg.get("role", "assistant"),
             }

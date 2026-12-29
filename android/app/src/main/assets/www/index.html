@@ -29,7 +29,7 @@
         <div class="messages" id="messages">
           <div class="welcome-card">
             <div class="welcome-icon">✦</div>
-            <h2>নমস্কার! Sayanox Agent v0.5</h2>
+            <h2>নমস্কার! Sayanox Agent v0.5.1</h2>
             <p>40 Connectors, Personas, Local RAG, Full Backup, Plugins, Safety Audit, Voice &amp; MCP.</p>
             <div class="chip-row">
               <button class="chip" data-prompt="আজকের তারিখ ও সময় কী?">আজকের তারিখ</button>
@@ -190,22 +190,23 @@
           <select id="setting-mode">
             <option value="server">Sayanox Server API (Full Features)</option>
             <option value="ollama">Direct Ollama API</option>
-            <option value="openai">OpenAI-Compatible (LM Studio / vLLM)</option>
+            <option value="openai">OpenAI-Compatible (llama.cpp / LM Studio / vLLM)</option>
           </select>
 
           <label class="field-label">Endpoint URL</label>
           <input type="url" id="setting-url" placeholder="http://127.0.0.1:8000" />
           <div class="chip-row mt-sm">
             <button class="chip" data-url="http://127.0.0.1:8000" data-mode="server">Termux :8000</button>
+            <button class="chip" data-url="http://127.0.0.1:8080" data-mode="openai" data-apikey="" data-model="local">llama.cpp :8080</button>
             <button class="chip" data-url="http://127.0.0.1:11434" data-mode="ollama">Ollama :11434</button>
             <button class="chip" data-url="http://10.0.2.2:8000" data-mode="server">Emulator :8000</button>
           </div>
 
           <label class="field-label">Model Name</label>
-          <input type="text" id="setting-model" placeholder="qwen2.5:7b" />
+          <input type="text" id="setting-model" placeholder="qwen2.5:7b (or local for llama.cpp)" />
 
-          <label class="field-label">API Key (optional for OpenAI-compatible)</label>
-          <input type="password" id="setting-apikey" placeholder="lm-studio" />
+          <label class="field-label">API Key (leave empty for llama.cpp)</label>
+          <input type="password" id="setting-apikey" placeholder="optional — empty for llama.cpp" />
 
           <label class="field-label">Voice Language</label>
           <select id="setting-lang">
