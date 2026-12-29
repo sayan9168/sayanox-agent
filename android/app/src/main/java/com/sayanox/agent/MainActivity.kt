@@ -6,7 +6,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
+import android.net.Uri
+import android.provider.Settings
 import android.os.Build
 import android.os.Bundle
 import android.os.VibrationEffect
@@ -25,6 +28,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -292,6 +296,258 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         )
                     }
                 }
+            }
+        }
+
+        // ---- Jarvis mode: device actions (app open, intents, accessibility) ----
+
+        private fun jarvisResult(ok: Boolean, message: String = "", extras: JSONObject? = null): String {
+            val obj = JSONObject()
+            obj.put("ok", ok)
+            if (message.isNotEmpty()) obj.put("message", message)
+            if (extras != null) {
+                val keys = extras.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    obj.put(k, extras.get(k))
+                }
+            }
+            return obj.toString()
+        }
+
+        private fun launchPackage(pkg: String): Boolean {
+            return try {
+                val intent = packageManager.getLaunchIntentForPackage(pkg) ?: return false
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun openAppByName(name: String): String {
+            val query = name.trim().lowercase(Locale.ROOT)
+            if (query.isEmpty()) return jarvisResult(false, "No app name given")
+            val aliases = mapOf(
+                "youtube" to "com.google.android.youtube",
+                "yt" to "com.google.android.youtube",
+                "whatsapp" to "com.whatsapp",
+                "telegram" to "org.telegram.messenger",
+                "instagram" to "com.instagram.android",
+                "facebook" to "com.facebook.katana",
+                "messenger" to "com.facebook.orca",
+                "chrome" to "com.android.chrome",
+                "gmail" to "com.google.android.gm",
+                "maps" to "com.google.android.apps.maps",
+                "google maps" to "com.google.android.apps.maps",
+                "play store" to "com.android.vending",
+                "camera" to "com.android.camera2",
+                "settings" to "com.android.settings",
+                "termux" to "com.termux",
+                "spotify" to "com.spotify.music",
+                "brave" to "com.brave.browser",
+                "firefox" to "org.mozilla.firefox",
+                "calculator" to "com.android.calculator2",
+                "alo" to "com.android.calculator2",
+                "clock" to "com.google.android.deskclock",
+                "photos" to "com.google.android.apps.photos",
+                "drive" to "com.google.android.apps.docs",
+                "notion" to "notion.id",
+                "github" to "com.github.android",
+                "twitter" to "com.twitter.android",
+                "linkedin" to "com.linkedin.android",
+                "netflix" to "com.netflix.mediaclient",
+                "zoom" to "us.zoom.videomeetings"
+            )
+            val aliasPkg = aliases[query]
+            if (aliasPkg != null && launchPackage(aliasPkg)) {
+                val extra = JSONObject().put("app", name).put("package", aliasPkg)
+                Toast.makeText(this@MainActivity, "Opening $name…", Toast.LENGTH_SHORT).show()
+                return jarvisResult(true, "Opened $name", extra)
+            }
+            // Search installed launcher apps by label, then by package name.
+            try {
+                val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                val resolved = packageManager.queryIntentActivities(mainIntent, 0)
+                val apps = resolved.mapNotNull { ri ->
+                    val pkg = ri.activityInfo?.packageName ?: return@mapNotNull null
+                    val label = ri.loadLabel(packageManager).toString()
+                    Triple(label, pkg, ri)
+                }.distinctBy { it.second }
+                val match = apps.firstOrNull { it.first.equals(name.trim(), ignoreCase = true) }
+                    ?: apps.firstOrNull { it.first.lowercase(Locale.ROOT).contains(query) }
+                    ?: apps.firstOrNull { it.second.lowercase(Locale.ROOT).contains(query.replace(" ", "")) }
+                if (match != null && launchPackage(match.second)) {
+                    val extra = JSONObject().put("app", match.first).put("package", match.second)
+                    Toast.makeText(this@MainActivity, "Opening ${match.first}…", Toast.LENGTH_SHORT).show()
+                    return jarvisResult(true, "Opened ${match.first}", extra)
+                }
+            } catch (e: Exception) {
+                return jarvisResult(false, "Could not open app: ${e.message}")
+            }
+            if (query == "settings") {
+                return openAndroidSetting("settings")
+            }
+            return jarvisResult(false, "App '$name' not found on this device")
+        }
+
+        @JavascriptInterface
+        fun getInstalledApps(): String {
+            return try {
+                val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                val resolved = packageManager.queryIntentActivities(mainIntent, 0)
+                val arr = JSONArray()
+                val seen = mutableSetOf<String>()
+                val items = resolved.mapNotNull { ri ->
+                    val pkg = ri.activityInfo?.packageName ?: return@mapNotNull null
+                    if (!seen.add(pkg)) return@mapNotNull null
+                    val label = ri.loadLabel(packageManager).toString()
+                    Pair(label, pkg)
+                }.sortedBy { it.first.lowercase(Locale.ROOT) }
+                for ((label, pkg) in items.take(400)) {
+                    arr.put(JSONObject().put("label", label).put("package", pkg))
+                }
+                jarvisResult(true, "", JSONObject().put("apps", arr))
+            } catch (e: Exception) {
+                jarvisResult(false, e.message ?: "Failed to list apps")
+            }
+        }
+
+        @JavascriptInterface
+        fun openUrl(urlStr: String): String {
+            val raw = urlStr.trim()
+            if (raw.isEmpty()) return jarvisResult(false, "Empty URL")
+            val withScheme = if (raw.startsWith("http://") || raw.startsWith("https://")) raw else "https://$raw"
+            return try {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(withScheme))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+                jarvisResult(true, "Opened $withScheme")
+            } catch (e: Exception) {
+                jarvisResult(false, "Could not open URL: ${e.message}")
+            }
+        }
+
+        @JavascriptInterface
+        fun dialNumber(number: String): String {
+            return try {
+                val intent = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number.trim(), null))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+                jarvisResult(true, "Dialer opened — press call to confirm dialling $number")
+            } catch (e: Exception) {
+                jarvisResult(false, "Could not open dialer: ${e.message}")
+            }
+        }
+
+        @JavascriptInterface
+        fun openAndroidSetting(screen: String): String {
+            val intent = when (screen.trim().lowercase(Locale.ROOT)) {
+                "wifi", "wi-fi" -> Intent(Settings.ACTION_WIFI_SETTINGS)
+                "bluetooth" -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+                "display" -> Intent(Settings.ACTION_DISPLAY_SETTINGS)
+                "battery" -> Intent(Intent.ACTION_POWER_USAGE_SUMMARY)
+                "apps" -> Intent(Settings.ACTION_APPLICATION_SETTINGS)
+                "accessibility" -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                "sound", "volume" -> Intent(Settings.ACTION_SOUND_SETTINGS)
+                "security" -> Intent(Settings.ACTION_SECURITY_SETTINGS)
+                else -> Intent(Settings.ACTION_SETTINGS)
+            }
+            return try {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+                jarvisResult(true, "Opened Android Settings")
+            } catch (e: Exception) {
+                jarvisResult(false, "Could not open settings: ${e.message}")
+            }
+        }
+
+        @JavascriptInterface
+        fun isAccessibilityEnabled(): Boolean {
+            if (SayanoxAccessibilityService.instance != null) return true
+            return try {
+                val enabled = Settings.Secure.getString(
+                    contentResolver,
+                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+                ) ?: ""
+                enabled.contains(packageName)
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun openAccessibilitySettings() {
+            runOnUiThread {
+                try {
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Enable 'Sayanox Jarvis Control' in Accessibility",
+                        Toast.LENGTH_LONG
+                    ).show()
+                } catch (e: Exception) {
+                    Toast.makeText(this@MainActivity, "Could not open Accessibility settings", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        private fun accessibilityOffJson(): String =
+            jarvisResult(false, "Jarvis Accessibility is OFF. Open Settings → Jarvis → Enable Jarvis Control, then turn on 'Sayanox Jarvis Control' in Android Accessibility settings.")
+
+        @JavascriptInterface
+        fun jarvisGlobal(action: String): String {
+            val svc = SayanoxAccessibilityService.instance ?: return accessibilityOffJson()
+            val ok = svc.globalAction(action)
+            return jarvisResult(ok, if (ok) "Done: $action" else "Could not do $action")
+        }
+
+        @JavascriptInterface
+        fun jarvisTapByText(query: String): String {
+            val svc = SayanoxAccessibilityService.instance ?: return accessibilityOffJson()
+            val ok = svc.tapByText(query)
+            return jarvisResult(ok, if (ok) "Tapped '$query'" else "On-screen element '$query' not found")
+        }
+
+        @JavascriptInterface
+        fun jarvisTypeText(text: String): String {
+            val svc = SayanoxAccessibilityService.instance ?: return accessibilityOffJson()
+            val ok = svc.typeText(text)
+            return jarvisResult(ok, if (ok) "Typed into the focused field" else "No text field is focused — tap a search/box first, then say 'type ...'")
+        }
+
+        @JavascriptInterface
+        fun jarvisScroll(direction: String): String {
+            val svc = SayanoxAccessibilityService.instance ?: return accessibilityOffJson()
+            val ok = svc.scroll(direction)
+            return jarvisResult(ok, if (ok) "Scrolled $direction" else "Could not scroll")
+        }
+
+        @JavascriptInterface
+        fun jarvisReadScreen(): String {
+            val svc = SayanoxAccessibilityService.instance ?: return accessibilityOffJson()
+            val texts = svc.visibleTexts()
+            val arr = JSONArray()
+            for (t in texts) arr.put(t)
+            val extra = JSONObject()
+                .put("package", svc.currentPackage())
+                .put("texts", arr)
+                .put("text", texts.joinToString(" · "))
+            return jarvisResult(true, "", extra)
+        }
+
+        @JavascriptInterface
+        fun goHome(): String {
+            return try {
+                val intent = Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_HOME)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+                jarvisResult(true, "Went to Home screen")
+            } catch (e: Exception) {
+                jarvisResult(false, "Could not go Home: ${e.message}")
             }
         }
 

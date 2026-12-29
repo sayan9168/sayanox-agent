@@ -3,6 +3,7 @@
 from .base import BaseTool, ToolRegistry
 from .calculator import CalculatorTool
 from .datetime_tool import DateTimeTool
+from .device import DeviceActionTool
 from .filesystem import FilesystemTool
 from .memory_tool import MemorySearchTool
 from .notes import NotesTool, ProductivityStore, RemindersTool
@@ -21,6 +22,7 @@ __all__ = [
     "WebFetchTool",
     "CalculatorTool",
     "DateTimeTool",
+    "DeviceActionTool",
     "MemorySearchTool",
     "ProductivityStore",
     "NotesTool",

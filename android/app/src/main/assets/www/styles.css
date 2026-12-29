@@ -460,3 +460,28 @@ textarea {
   color: var(--accent);
   font-weight: 600;
 }
+
+/* Jarvis mode (v0.6.0) */
+.jarvis-panel {
+  border: 1px solid var(--accent);
+  margin: 8px 12px 0;
+}
+
+.jarvis-panel h3 {
+  margin: 0;
+}
+
+#jarvis-status.ok {
+  color: #34d399;
+}
+
+#jarvis-status.warn {
+  color: #fbbf24;
+}
+
+.jarvis-app-chip {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
