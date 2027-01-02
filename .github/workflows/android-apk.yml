@@ -59,7 +59,13 @@ jobs:
           gradle-version: "8.7"
 
       - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: |
+          set +e
+          gradle assembleDebug --no-daemon --stacktrace > build-debug.log 2>&1
+          CODE=$?
+          grep -E "^e: |error:|FAILURE:|What went wrong" -A 3 build-debug.log | head -60 | sed 's/^/::error title=Build Debug APK::/'
+          tail -40 build-debug.log
+          exit $CODE
 
       - name: Rename APK
         run: |
