@@ -151,14 +151,17 @@ def test_index_has_jarvis_ui_and_server_url_field():
         'id="jarvis-apps-btn"',
         'id="setting-serverurl"',
         'id="setting-jarvis"',
-        "v0.6.0",
+        "Sayanox Agent v",
     ]:
         assert needle in html, needle
 
 
 def test_version_060_consistent():
-    assert '__version__ = "0.6.0"' in read(ROOT / "src/__init__.py")
-    assert 'version = "0.6.0"' in read(ROOT / "pyproject.toml")
+    # Version-agnostic consistency (bumped each release; see test_v07 for 0.7.0).
+    import re
+
+    py_ver = re.search(r'__version__ = "([\d.]+)"', read(ROOT / "src/__init__.py")).group(1)
+    assert f'version = "{py_ver}"' in read(ROOT / "pyproject.toml")
     gradle = read(ROOT / "android/app/build.gradle.kts")
-    assert 'versionName = "0.6.0"' in gradle
-    assert "versionCode = 7" in gradle
+    assert f'versionName = "{py_ver}"' in gradle
+    assert "versionCode =" in gradle

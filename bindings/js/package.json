@@ -1,6 +1,6 @@
 {
   "name": "@sayanox/agent-sdk",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Zero-dependency JavaScript/TypeScript SDK for Sayanox Agent",
   "main": "index.js",
   "types": "index.d.ts",

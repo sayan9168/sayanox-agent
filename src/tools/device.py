@@ -28,6 +28,7 @@ ALLOWED_ACTIONS = {
     "type_text",
     "scroll",
     "read_screen",
+    "screenshot",
     "open_setting",
 }
 
