@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.Intent
 import android.graphics.Bitmap
+import android.hardware.HardwareBuffer
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
@@ -172,13 +173,12 @@ class SayanoxAccessibilityService : AccessibilityService() {
             takeScreenshot(
                 Display.DEFAULT_DISPLAY,
                 mainExecutor,
-                object : AccessibilityService.ScreenshotCallback() {
-                    override fun onSuccess(screenshot: AccessibilityService.HardwareScreenshot) {
+                object : AccessibilityService.TakeScreenshotCallback {
+                    override fun onSuccess(screenshotBuffer: HardwareBuffer) {
                         try {
                             dir.mkdirs()
                             val file = File(dir, "screenshot_" + System.currentTimeMillis() + ".png")
-                            val buffer = screenshot.hardwareBuffer
-                            val bitmap = Bitmap.wrapHardwareBuffer(buffer, screenshot.colorSpace)
+                            val bitmap = Bitmap.wrapHardwareBuffer(screenshotBuffer, null)
                             if (bitmap != null) {
                                 FileOutputStream(file).use { out ->
                                     bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
@@ -186,7 +186,7 @@ class SayanoxAccessibilityService : AccessibilityService() {
                                 savedPath = file.absolutePath
                                 bitmap.recycle()
                             }
-                            buffer.close()
+                            screenshotBuffer.close()
                         } catch (_: Exception) {
                         }
                         latch.countDown()

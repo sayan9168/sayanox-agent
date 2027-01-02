@@ -74,6 +74,7 @@ def test_fetch_text_for_rss_fallback():
 
 def test_jarvis_screenshot_native_and_parser():
     assert "takeScreenshot" in read(A11Y_KT)
+    assert "TakeScreenshotCallback" in read(A11Y_KT)
     assert "jarvisScreenshot" in read(MAIN_KT)
     js = read(APP_JS)
     assert '"screenshot"' in js or "'screenshot'" in js or ": \"screenshot\"" in js or 'action: "screenshot"' in js
