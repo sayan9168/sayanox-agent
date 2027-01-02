@@ -169,27 +169,46 @@ class SayanoxAccessibilityService : AccessibilityService() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         val latch = CountDownLatch(1)
         var savedPath: String? = null
+
+        fun handleScreenshotBuffer(screenshotBuffer: HardwareBuffer) {
+            try {
+                dir.mkdirs()
+                val file = File(dir, "screenshot_" + System.currentTimeMillis() + ".png")
+                val bitmap = Bitmap.wrapHardwareBuffer(screenshotBuffer, null)
+                if (bitmap != null) {
+                    FileOutputStream(file).use { out ->
+                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    }
+                    savedPath = file.absolutePath
+                    bitmap.recycle()
+                }
+                screenshotBuffer.close()
+            } catch (_: Exception) {
+            }
+            latch.countDown()
+        }
+
         try {
             takeScreenshot(
                 Display.DEFAULT_DISPLAY,
                 mainExecutor,
                 object : AccessibilityService.TakeScreenshotCallback {
-                    override fun onSuccess(screenshotBuffer: HardwareBuffer) {
-                        try {
-                            dir.mkdirs()
-                            val file = File(dir, "screenshot_" + System.currentTimeMillis() + ".png")
-                            val bitmap = Bitmap.wrapHardwareBuffer(screenshotBuffer, null)
-                            if (bitmap != null) {
-                                FileOutputStream(file).use { out ->
-                                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-                                }
-                                savedPath = file.absolutePath
-                                bitmap.recycle()
-                            }
-                            screenshotBuffer.close()
-                        } catch (_: Exception) {
+                    // API 34+ framework callback (compileSdk 34 signature).
+                    override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
+                        val buffer = result.hardwareBuffer
+                        if (buffer != null) {
+                            handleScreenshotBuffer(buffer)
+                        } else {
+                            latch.countDown()
                         }
-                        latch.countDown()
+                    }
+
+                    // Android 11–13 (API 30–33) runtime callback: the framework
+                    // interface there declares onSuccess(HardwareBuffer). This
+                    // plain method has the exact JVM signature, so it satisfies
+                    // the older interface at runtime (not an override on API 34).
+                    fun onSuccess(screenshotBuffer: HardwareBuffer) {
+                        handleScreenshotBuffer(screenshotBuffer)
                     }
 
                     override fun onFailure(errorCode: Int) {
