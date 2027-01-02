@@ -3,14 +3,21 @@ package com.sayanox.agent
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.Intent
+import android.graphics.Bitmap
+import android.hardware.HardwareBuffer
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import java.io.File
+import java.io.FileOutputStream
 import java.util.ArrayDeque
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * Sayanox Jarvis control service.
@@ -152,6 +159,68 @@ class SayanoxAccessibilityService : AccessibilityService() {
         path.moveTo(x, y)
         path.lineTo(x + 1f, y + 1f)
         return dispatchPath(path, 60)
+    }
+
+    /**
+     * Capture the current screen to a PNG file in [dir]. Returns the file path,
+     * or null on failure / Android < 11 (API 30).
+     */
+    fun takeScreenshotToFile(dir: File): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val latch = CountDownLatch(1)
+        var savedPath: String? = null
+
+        fun handleScreenshotBuffer(screenshotBuffer: HardwareBuffer) {
+            try {
+                dir.mkdirs()
+                val file = File(dir, "screenshot_" + System.currentTimeMillis() + ".png")
+                val bitmap = Bitmap.wrapHardwareBuffer(screenshotBuffer, null)
+                if (bitmap != null) {
+                    FileOutputStream(file).use { out ->
+                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    }
+                    savedPath = file.absolutePath
+                    bitmap.recycle()
+                }
+                screenshotBuffer.close()
+            } catch (_: Exception) {
+            }
+            latch.countDown()
+        }
+
+        try {
+            takeScreenshot(
+                Display.DEFAULT_DISPLAY,
+                mainExecutor,
+                object : AccessibilityService.TakeScreenshotCallback {
+                    // API 34+ framework callback (compileSdk 34 signature).
+                    override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
+                        val buffer = result.hardwareBuffer
+                        if (buffer != null) {
+                            handleScreenshotBuffer(buffer)
+                        } else {
+                            latch.countDown()
+                        }
+                    }
+
+                    // Android 11–13 (API 30–33) runtime callback: the framework
+                    // interface there declares onSuccess(HardwareBuffer). This
+                    // plain method has the exact JVM signature, so it satisfies
+                    // the older interface at runtime (not an override on API 34).
+                    fun onSuccess(screenshotBuffer: HardwareBuffer) {
+                        handleScreenshotBuffer(screenshotBuffer)
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        latch.countDown()
+                    }
+                }
+            )
+        } catch (_: Exception) {
+            return null
+        }
+        latch.await(6, TimeUnit.SECONDS)
+        return savedPath
     }
 
     private fun dispatchPath(path: Path, durationMs: Long): Boolean {

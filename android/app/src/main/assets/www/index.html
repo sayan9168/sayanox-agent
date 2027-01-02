@@ -29,7 +29,7 @@
         <div class="messages" id="messages">
           <div class="welcome-card">
             <div class="welcome-icon">✦</div>
-            <h2>নমস্কার! Sayanox Agent v0.6.0</h2>
+            <h2>নমস্কার! Sayanox Agent v0.7.0</h2>
             <p>✦ Jarvis Mode — বললেই app খুলবে, tap/type/scroll করবে। সাথে 40 Connectors, Personas, Local RAG, Backup, Voice &amp; MCP।</p>
             <div class="chip-row">
               <button class="chip" data-prompt="আজকের তারিখ ও সময় কী?">আজকের তারিখ</button>
@@ -77,7 +77,8 @@
             <h3>Connectors (40)</h3>
             <span class="badge" id="connector-count-badge">0 active</span>
           </div>
-          <p class="muted">40 built-in integrations including 11 instant zero-key tools (Weather, Wiki, RSS, Currency, Dictionary, Crypto, Reddit, HN, IP, GitHub Search, Quotes). Live execution-এর জন্য Termux-এ <code>sayanox serve</code> চালু করে Settings → Sayanox Server URL-এ <code>http://127.0.0.1:8000</code> রাখুন — server off থাকলেও catalog আর ⚡ quick actions (Weather/Wiki/Currency…) এখান থেকে সরাসরি চলবে।</p>
+          <p class="muted">40 built-in integrations including 11 instant zero-key tools (Weather, Wiki, RSS, Currency, Dictionary, Crypto, Reddit, HN, IP, GitHub Search, Quotes). Prottek card-e **⚡ Run** button ache — zero-key gulo server charai phone thekei cholbe। Live execution-এর জন্য Termux-এ <code>sayanox serve</code> চালু করে Settings → Sayanox Server URL-এ <code>http://127.0.0.1:8000</code> রাখুন।</p>
+          <p class="muted" id="connectors-server-status">Server status checking…</p>
           <div class="row-gap">
             <input type="text" id="conn-search" placeholder="Search connectors…" />
             <select id="conn-category">
@@ -99,6 +100,8 @@
             <button class="chip" id="quick-hn-btn">🟧 HN Top</button>
             <button class="chip" id="quick-ip-btn">🌍 IP Info</button>
             <button class="chip" id="quick-quote-btn">💭 Quote</button>
+            <button class="chip" id="quick-dictionary-btn">📖 Dictionary</button>
+            <button class="chip" id="quick-github-btn">🐙 GitHub Search</button>
             <button class="chip" id="refresh-conn-btn">↻ Refresh</button>
           </div>
           <div id="quick-conn-output" class="panel-mini hidden"></div>

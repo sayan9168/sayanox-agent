@@ -6,6 +6,7 @@
   const STORAGE_LOCAL_FACTS = "sayanox_local_facts_v3";
   const STORAGE_LOCAL_NOTES = "sayanox_local_notes_v3";
   const STORAGE_LOCAL_REMINDERS = "sayanox_local_reminders_v3";
+  const STORAGE_CONN_STATE = "sayanox_local_connector_state_v1";
 
   const defaultSettings = {
     mode: "server",
@@ -30,6 +31,7 @@
   let localFacts = loadArray(STORAGE_LOCAL_FACTS);
   let localNotes = loadArray(STORAGE_LOCAL_NOTES);
   let localReminders = loadArray(STORAGE_LOCAL_REMINDERS);
+  let localConnState = loadJSON(STORAGE_CONN_STATE, {});
   let allConnectors = [];
   let connectorsOffline = false;
   let cachedJarvisApps = [];
@@ -172,6 +174,9 @@
       const res = typeof payloadStr === "string" ? JSON.parse(payloadStr) : payloadStr;
       if (res.error) {
         entry.reject(new Error(res.error));
+      } else if (entry.raw) {
+        // fetchText(): resolve with the raw response body (XML feeds etc.)
+        entry.resolve(res.body || "");
       } else if (!res.ok) {
         entry.reject(new Error(`HTTP ${res.status}: ${String(res.body || "").slice(0, 220)}`));
       } else {
@@ -220,6 +225,38 @@
         throw new Error(`HTTP ${resp.status}: ${text.slice(0, 220)}`);
       }
       return await resp.json();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // Raw-text fetch through the same native bridge (for RSS/XML endpoints
+  // that fetchJSON's JSON parsing would reject).
+  async function fetchText(url, opts = {}) {
+    const timeoutMs = Number(opts.timeoutMs || 20000);
+    if (window.SayanoxNative && typeof window.SayanoxNative.httpRequest === "function") {
+      return new Promise((resolve, reject) => {
+        const reqId = `req_${++nativeHttpSeq}_${Date.now()}`;
+        const timer = setTimeout(() => {
+          pendingNativeHttp.delete(reqId);
+          reject(new Error(`Request timeout after ${Math.round(timeoutMs / 1000)}s`));
+        }, timeoutMs + 2000);
+        pendingNativeHttp.set(reqId, { resolve, reject, timer, raw: true });
+        try {
+          window.SayanoxNative.httpRequest(reqId, "GET", url, JSON.stringify({ Accept: "application/xml, text/xml, text/plain, */*" }), "", timeoutMs);
+        } catch (err) {
+          pendingNativeHttp.delete(reqId);
+          clearTimeout(timer);
+          reject(err);
+        }
+      });
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const resp = await fetch(url, { signal: controller.signal });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      return await resp.text();
     } finally {
       clearTimeout(timer);
     }
@@ -306,7 +343,7 @@
   // to the LLM with a system prompt that makes it emit
   // [[SAYANOX_ACTION:<action>:<target>]] tags, which we execute here too.
   const JARVIS_SYSTEM_PROMPT =
-    "You are Sayanox Jarvis, a phone assistant. If the user asks you to open an app or website, play or search on YouTube, dial a number, tap or type on the screen, scroll, go Home/Back, read the screen, or open an Android setting, include ONE action tag on its own line like [[SAYANOX_ACTION:open_app:YouTube]] and briefly confirm in words what you are doing. Available actions: open_app:<app name>, open_url:<url>, dial:<number>, go_home, back, recents, notifications, tap_text:<visible on-screen text>, type_text:<text to type>, scroll:<up|down>, read_screen, open_setting:<wifi|bluetooth|display|battery|apps|accessibility|settings>. Do not explain the tag syntax to the user.";
+    "You are Sayanox Jarvis, a phone assistant. If the user asks you to open an app or website, play or search on YouTube, dial a number, tap or type on the screen, scroll, go Home/Back, read the screen, or open an Android setting, include ONE action tag on its own line like [[SAYANOX_ACTION:open_app:YouTube]] and briefly confirm in words what you are doing. Available actions: open_app:<app name>, open_url:<url>, dial:<number>, go_home, back, recents, notifications, tap_text:<visible on-screen text>, type_text:<text to type>, scroll:<up|down>, read_screen, screenshot, open_setting:<wifi|bluetooth|display|battery|apps|accessibility|settings>. Do not explain the tag syntax to the user.";
 
   function nativeJson(method, ...args) {
     try {
@@ -346,6 +383,11 @@
     if (m) {
       const q = m[1].trim();
       return { action: "open_url", arg: `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`, label: `YouTube: ${q}` };
+    }
+
+    // Screenshot (accessibility, Android 11+)
+    if (/(screenshot|screen\s*shot|স্ক্রিনশট)/i.test(text) && text.length < 60) {
+      return { action: "screenshot", arg: "" };
     }
 
     // Read screen (accessibility)
@@ -462,6 +504,11 @@
     if (action === "scroll") {
       res = nativeJson("jarvisScroll", arg || "down");
       return res && res.ok ? `⚡ Scroll ${arg || "down"} করলাম।` : `⚡ ${res && res.message ? res.message : "Scroll করতে পারলাম না।"}`;
+    }
+    if (action === "screenshot") {
+      res = nativeJson("jarvisScreenshot");
+      if (res && res.ok) return `📸 ${res.message || "Screenshot saved"}`;
+      return `⚡ ${res && res.message ? res.message : "Screenshot নিতে পারলাম না।"}`;
     }
     if (action === "read_screen") {
       res = nativeJson("jarvisReadScreen");
@@ -667,13 +714,71 @@
   // always lists all 40 connectors instead of a raw HTTP 404 / error card.
   const LOCAL_CONNECTORS = [{"slug": "weather", "name": "Weather (Open-Meteo)", "category": "information", "icon": "🌤️", "description": "Live weather and 5-day forecast for any city worldwide. No API key required.", "enabled": true, "configured": true}, {"slug": "wikipedia", "name": "Wikipedia (EN & বাংলা)", "category": "information", "icon": "📚", "description": "Search and read article summaries from English or Bengali Wikipedia. No API key needed.", "enabled": true, "configured": true}, {"slug": "rss", "name": "RSS / Atom Feeds", "category": "information", "icon": "📰", "description": "Read latest headlines from any RSS or Atom news/blog feed. No API key needed.", "enabled": true, "configured": true}, {"slug": "youtube", "name": "YouTube", "category": "information", "icon": "▶️", "description": "Get video info via oEmbed (no key) or search YouTube via Data API v3 (optional key).", "enabled": false, "configured": true}, {"slug": "gmail", "name": "Gmail / Email (IMAP/SMTP)", "category": "communication", "icon": "📧", "description": "Read recent/unread emails via IMAP and send emails via SMTP (use an App Password).", "enabled": false, "configured": false}, {"slug": "telegram", "name": "Telegram Bot", "category": "communication", "icon": "✈️", "description": "Send messages and read updates via a Telegram Bot token.", "enabled": false, "configured": false}, {"slug": "discord", "name": "Discord", "category": "communication", "icon": "💬", "description": "Post messages to Discord channels via Webhook URL.", "enabled": false, "configured": false}, {"slug": "slack", "name": "Slack", "category": "communication", "icon": "💼", "description": "Post messages and list channels using a Slack Bot Token or Webhook URL.", "enabled": false, "configured": false}, {"slug": "whatsapp", "name": "WhatsApp Cloud API", "category": "communication", "icon": "📱", "description": "Send WhatsApp messages via Meta WhatsApp Business Cloud API.", "enabled": false, "configured": false}, {"slug": "github", "name": "GitHub", "category": "developer", "icon": "🐙", "description": "Browse repos, issues, pull requests, and create issues via GitHub REST API.", "enabled": false, "configured": true}, {"slug": "vercel", "name": "Vercel", "category": "developer", "icon": "▲", "description": "List Vercel projects and check deployment statuses.", "enabled": false, "configured": false}, {"slug": "docker", "name": "Docker Engine", "category": "developer", "icon": "🐳", "description": "Inspect containers and images via a local Docker Engine HTTP endpoint.", "enabled": false, "configured": true}, {"slug": "notion", "name": "Notion", "category": "productivity", "icon": "📝", "description": "Search Notion pages/databases and append notes via Notion API.", "enabled": false, "configured": false}, {"slug": "google_calendar", "name": "Google Calendar", "category": "productivity", "icon": "📅", "description": "List upcoming events and create calendar events with an OAuth access token.", "enabled": false, "configured": false}, {"slug": "google_drive", "name": "Google Drive", "category": "productivity", "icon": "📁", "description": "Search and list files stored in Google Drive.", "enabled": false, "configured": false}, {"slug": "linear", "name": "Linear", "category": "productivity", "icon": "📐", "description": "List teams/issues and create issues via Linear GraphQL API.", "enabled": false, "configured": false}, {"slug": "todoist", "name": "Todoist", "category": "productivity", "icon": "✅", "description": "List, create, and complete tasks in Todoist.", "enabled": false, "configured": false}, {"slug": "home_assistant", "name": "Home Assistant", "category": "automation", "icon": "🏠", "description": "Read smart-home sensor states and trigger services on your local Home Assistant.", "enabled": false, "configured": false}, {"slug": "n8n", "name": "n8n Workflows", "category": "automation", "icon": "⚡", "description": "Trigger local or cloud n8n automations via webhook or REST API.", "enabled": false, "configured": false}, {"slug": "webhook", "name": "Custom Webhook / REST", "category": "automation", "icon": "🪝", "description": "Send authenticated HTTP GET/POST JSON calls to any custom automation endpoint.", "enabled": false, "configured": false}, {"slug": "currency", "name": "Currency Exchange", "category": "information", "icon": "💱", "description": "Live currency conversion (USD, INR, BDT, EUR, GBP, etc.) via Frankfurter API. No API key needed.", "enabled": true, "configured": true}, {"slug": "dictionary", "name": "Dictionary", "category": "information", "icon": "📖", "description": "Word definitions, phonetics, and examples via Free Dictionary API. No API key needed.", "enabled": true, "configured": true}, {"slug": "crypto", "name": "Crypto Prices (CoinGecko)", "category": "information", "icon": "🪙", "description": "Live cryptocurrency prices in USD/INR via public CoinGecko API. No API key needed.", "enabled": true, "configured": true}, {"slug": "reddit", "name": "Reddit", "category": "information", "icon": "👽", "description": "Read top posts from any public subreddit. No API key needed.", "enabled": true, "configured": true}, {"slug": "gitlab", "name": "GitLab", "category": "developer", "icon": "🦊", "description": "List GitLab projects and issues via GitLab REST API.", "enabled": false, "configured": false}, {"slug": "jira", "name": "Jira Cloud", "category": "productivity", "icon": "🗂️", "description": "Search and create issues on Atlassian Jira Cloud.", "enabled": false, "configured": false}, {"slug": "trello", "name": "Trello", "category": "productivity", "icon": "📋", "description": "List boards and create cards on Trello.", "enabled": false, "configured": false}, {"slug": "airtable", "name": "Airtable", "category": "productivity", "icon": "🧮", "description": "Query and append records inside Airtable bases.", "enabled": false, "configured": false}, {"slug": "supabase", "name": "Supabase", "category": "developer", "icon": "⚡", "description": "Query rows from Supabase tables via PostgREST API.", "enabled": false, "configured": false}, {"slug": "spotify", "name": "Spotify", "category": "information", "icon": "🎵", "description": "Check currently playing track and search songs via Spotify Web API.", "enabled": false, "configured": false}, {"slug": "ip_info", "name": "IP & Network Info", "category": "information", "icon": "🌍", "description": "Lookup geolocation, ISP, country, and timezone for any public IP address. No API key needed.", "enabled": true, "configured": true}, {"slug": "hackernews", "name": "Hacker News", "category": "information", "icon": "🟧", "description": "Read live top/best stories from Hacker News Firebase API. No API key needed.", "enabled": true, "configured": true}, {"slug": "github_public", "name": "GitHub Public Search", "category": "developer", "icon": "🔎", "description": "Search public GitHub repositories and read repo stats with no API token required.", "enabled": true, "configured": true}, {"slug": "quotes", "name": "Daily Quotes", "category": "information", "icon": "💭", "description": "Get inspiring quotes online (with offline Bengali/English fallback). No API key needed.", "enabled": true, "configured": true}, {"slug": "cloudflare", "name": "Cloudflare", "category": "developer", "icon": "☁️", "description": "List Cloudflare zones and DNS records via Cloudflare REST API.", "enabled": false, "configured": false}, {"slug": "netlify", "name": "Netlify", "category": "developer", "icon": "💠", "description": "List Netlify sites and latest deploy statuses.", "enabled": false, "configured": false}, {"slug": "huggingface", "name": "Hugging Face Hub", "category": "developer", "icon": "🤗", "description": "Search open-weight AI models (GGUF/Ollama/Whisper) on Hugging Face Hub.", "enabled": false, "configured": true}, {"slug": "twilio", "name": "Twilio SMS", "category": "communication", "icon": "📨", "description": "Send SMS messages via Twilio REST API (requires confirmation in confirm mode).", "enabled": false, "configured": false}, {"slug": "resend", "name": "Resend Email", "category": "communication", "icon": "✉️", "description": "Send transactional emails cleanly via Resend API.", "enabled": false, "configured": false}, {"slug": "dropbox", "name": "Dropbox", "category": "productivity", "icon": "📦", "description": "List and search files in your Dropbox via Dropbox API v2.", "enabled": false, "configured": false}];
 
+  // Zero-key connectors that can run entirely on the phone (public APIs via
+  // the native bridge) — no Sayanox Server and no API key required.
+  const LOCAL_ZERO_KEY = ["weather", "wikipedia", "rss", "currency", "dictionary", "crypto", "reddit", "hackernews", "ip_info", "github_public", "quotes"];
+
+  const saveLocalConnState = () => {
+    try { localStorage.setItem(STORAGE_CONN_STATE, JSON.stringify(localConnState)); } catch {}
+  };
+
+  // Merge phone-local enable/config overrides over any catalog (server or built-in).
+  function applyLocalConnectorState(list) {
+    return (list || []).map((c) => {
+      const st = localConnState[c.slug];
+      if (!st) return c;
+      const configured = c.configured || LOCAL_ZERO_KEY.includes(c.slug) || !!(st.config && Object.keys(st.config).length);
+      return { ...c, enabled: st.enabled !== undefined ? st.enabled : c.enabled, configured };
+    });
+  }
+
+  function connectorDefaultArgs(slug) {
+    const q = ($("conn-search") && $("conn-search").value.trim()) || "";
+    switch (slug) {
+      case "weather": return { city: q || "Kolkata" };
+      case "wikipedia": return { topic: q || "Artificial intelligence", lang: settings.lang.startsWith("bn") ? "bn" : "en" };
+      case "rss": return { limit: 5 };
+      case "currency": return { amount: 1, from_currency: "USD", to_currency: "INR" };
+      case "dictionary": return { word: q || "serendipity" };
+      case "crypto": return { ids: "bitcoin,ethereum,solana", vs_currencies: "usd,inr" };
+      case "reddit": return { subreddit: q || "LocalLLaMA", limit: 5 };
+      case "hackernews": return { limit: 6 };
+      case "ip_info": return {};
+      case "quotes": return {};
+      case "github_public": return { query: q || "llama.cpp", limit: 6 };
+      case "youtube": return { query: q || "lofi songs", max_results: 5 };
+      default: return {};
+    }
+  }
+
+  function connectorDefaultAction(slug) {
+    return {
+      weather: "current", wikipedia: "summary", rss: "fetch", currency: "convert",
+      dictionary: "define", crypto: "price", reddit: "top", hackernews: "top",
+      ip_info: "lookup", quotes: "random", github_public: "search", youtube: "search",
+    }[slug] || "current";
+  }
+
+  function setConnectorServerStatus(online, checkedUrl) {
+    const el = $("connectors-server-status");
+    if (!el) return;
+    if (online) {
+      el.textContent = `🟢 Sayanox Server ONLINE (${checkedUrl}) — live mode: sob connector server diye cholbe`;
+      el.className = "muted conn-online";
+    } else {
+      el.textContent = `🟡 Sayanox Server OFFLINE (${checkedUrl}) — Local mode: 11 zero-key connector phone thekei cholbe; baki-gulor jonno Termux-e 'sayanox serve' chalun`;
+      el.className = "muted conn-offline";
+    }
+  }
+
   async function loadConnectors() {
     const list = $("connectors-list");
     const mcpList = $("mcp-catalog-list");
     try {
       const data = await fetchJSON(apiUrl("/api/connectors/catalog"), { timeoutMs: 12000 });
       connectorsOffline = false;
-      allConnectors = data.connectors || [];
+      setConnectorServerStatus(true, serverBase());
+      allConnectors = applyLocalConnectorState(data.connectors || []);
       renderConnectors();
       mcpList.innerHTML = "";
       for (const m of data.mcp_templates || []) {
@@ -686,7 +791,8 @@
       // Server offline (e.g. only llama.cpp on :8080 is running): show the
       // built-in catalog instead of an error — no more raw "HTTP 404" here.
       connectorsOffline = true;
-      allConnectors = LOCAL_CONNECTORS.map((c) => ({ ...c, fields: c.fields || [], config: {} }));
+      setConnectorServerStatus(false, serverBase());
+      allConnectors = applyLocalConnectorState(LOCAL_CONNECTORS.map((c) => ({ ...c, fields: c.fields || [], config: {} })));
       renderConnectors();
       mcpList.innerHTML = `<div class="panel-mini">MCP catalog live দেখতে Sayanox Server চালু করুন (Termux: <code>sayanox serve</code> → ${escapeHtml(serverBase())})।</div>`;
     }
@@ -724,29 +830,47 @@
         </div>
         <p class="muted">${escapeHtml(c.description)}</p>
         <div class="conn-actions">
+          <button class="primary-btn run-conn">⚡ Run</button>
           <button class="secondary-btn toggle-conn">${c.enabled ? "Disable" : "Enable"}</button>
-          <button class="primary-btn cfg-conn">Configure</button>
+          <button class="secondary-btn cfg-conn">Configure</button>
           <button class="secondary-btn test-conn">Test</button>
         </div>
       `;
+      card.querySelector(".run-conn").onclick = () => runConnectorCard(c);
       card.querySelector(".toggle-conn").onclick = async () => {
+        const next = !c.enabled;
         try {
           await fetchJSON(apiUrl(`/api/connectors/${c.slug}/toggle`), {
             method: "POST",
-            body: JSON.stringify({ enabled: !c.enabled }),
+            timeoutMs: 8000,
+            body: JSON.stringify({ enabled: next }),
           });
         } catch (err) {
-          notify(`Server offline (${serverBase()}) — Termux-এ 'sayanox serve' চালু করুন।`);
-          return;
+          // Server offline: toggle persists on the phone (local state).
+          notify(`${c.name} ${next ? "ON" : "OFF"} (local — server offline)`);
         }
+        localConnState[c.slug] = { ...(localConnState[c.slug] || {}), enabled: next };
+        saveLocalConnState();
         loadConnectors();
         checkHealth();
       };
       card.querySelector(".cfg-conn").onclick = () => openConfigDrawer(c);
       card.querySelector(".test-conn").onclick = async () => {
         $("quick-conn-output").classList.remove("hidden");
+        if (LOCAL_ZERO_KEY.includes(c.slug)) {
+          // Zero-key connectors are tested directly from the phone.
+          try {
+            const out = await runLocalQuickAction(c.slug, connectorDefaultArgs(c.slug));
+            $("quick-conn-output").textContent = out !== null
+              ? `✅ ${c.name}: OK (local test) — ${String(out).split("\n")[0].slice(0, 140)}`
+              : `${c.name}: local test available নেই।`;
+          } catch (err) {
+            $("quick-conn-output").textContent = `⚠️ ${c.name}: local test fail (${err.message}) — internet connection check korun।`;
+          }
+          return;
+        }
         try {
-          const res = await fetchJSON(apiUrl(`/api/connectors/${c.slug}/test`), { method: "POST" });
+          const res = await fetchJSON(apiUrl(`/api/connectors/${c.slug}/test`), { method: "POST", timeoutMs: 15000 });
           notify(res.message || (res.ok ? "OK" : "Failed"));
           $("quick-conn-output").textContent = `${c.name}: ${res.message}`;
         } catch (err) {
@@ -773,6 +897,14 @@
       input.placeholder = (c.config && c.config[f.key]) || f.placeholder || f.env_var || "";
       fields.append(label, input);
     }
+    if (!(c.fields && c.fields.length)) {
+      const note = document.createElement("p");
+      note.className = "muted";
+      note.textContent = LOCAL_ZERO_KEY.includes(c.slug)
+        ? "এই connector zero-key — কোনো API key লাগে না। ⚡ Run চাপলেই phone থেকে সরাসরি চলবে।"
+        : "এই connector সার্ভার-সাইড — key সংরক্ষণ ও live run-এর জন্য Sayanox Server (Termux: sayanox serve, :8000) চালু করুন।";
+      fields.appendChild(note);
+    }
     $("connector-config-drawer").classList.remove("hidden");
     $("connector-config-drawer").scrollIntoView({ behavior: "smooth" });
   }
@@ -790,7 +922,16 @@
       });
       $("cfg-status").textContent = res.configured ? "Saved & active!" : "Saved (missing required field).";
     } catch (err) {
-      $("cfg-status").textContent = `Server offline (${serverBase()}) — Termux-এ 'sayanox serve' চালু করে আবার Save করুন।`;
+      // Server offline: persist the config on the phone (local state).
+      localConnState[activeConfigSlug] = {
+        ...(localConnState[activeConfigSlug] || {}),
+        config: payload,
+        enabled: true,
+      };
+      saveLocalConnState();
+      $("cfg-status").textContent = "Saved on this phone (Local). Server চালু হলে live হবে।";
+      allConnectors = applyLocalConnectorState(allConnectors);
+      renderConnectors();
       return;
     }
     loadConnectors();
@@ -857,9 +998,15 @@
     }
     if (slug === "rss") {
       const feed = "https://feeds.bbci.co.uk/news/world/rss.xml";
-      const d = await fetchJSON(`https://api.allorigins.win/get?url=${encodeURIComponent(feed)}`, { timeoutMs: 20000 });
-      const xml = String(d.contents || "");
-      const titles = [...xml.matchAll(/<title>(?:<!\[CDATA\[)?([^\]<]+)/g)].map((m) => m[1].trim()).filter(Boolean).slice(1, 7);
+      let xml = "";
+      try {
+        const d = await fetchJSON(`https://api.allorigins.win/get?url=${encodeURIComponent(feed)}`, { timeoutMs: 20000 });
+        xml = String(d.contents || "");
+      } catch (proxyErr) {
+        // Fallback: raw feed through a public CORS proxy via fetchText.
+        xml = await fetchText(`https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(feed)}`, { timeoutMs: 20000 });
+      }
+      const titles = [...String(xml).matchAll(/<title>(?:<!\[CDATA\[)?([^\]<]+)/g)].map((m) => m[1].trim()).filter(Boolean).slice(1, 7);
       return titles.length ? `📰 BBC World:\n${titles.map((t, i) => `${i + 1}. ${t}`).join("\n")}` : "📰 RSS feed পাওয়া যায়নি।";
     }
     if (slug === "reddit") {
@@ -868,7 +1015,58 @@
       const posts = (d.data && d.data.children) || [];
       return posts.length ? `👽 r/${sub}:\n${posts.map((p, i) => `${i + 1}. ${p.data.title}`).join("\n")}` : `👽 r/${sub}-এ post পাওয়া যায়নি।`;
     }
+    if (slug === "dictionary") {
+      const word = String(args.word || args.topic || "serendipity").trim();
+      const d = await fetchJSON(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`, { timeoutMs: 15000 });
+      const entry = (Array.isArray(d) ? d[0] : d) || {};
+      const lines = [`📖 ${entry.word || word} ${entry.phonetic || ""}`.trim()];
+      for (const meaning of (entry.meanings || []).slice(0, 3)) {
+        const defs = meaning.definitions || [];
+        if (defs[0]) lines.push(`- (${meaning.partOfSpeech || ""}) ${defs[0].definition}`);
+      }
+      return lines.join("\n");
+    }
+    if (slug === "github_public") {
+      const q = String(args.query || "llama.cpp");
+      const d = await fetchJSON(`https://api.github.com/search/repositories?q=${encodeURIComponent(q)}&sort=stars&per_page=6`, { timeoutMs: 15000, headers: { Accept: "application/vnd.github+json" } });
+      const items = d.items || [];
+      return items.length
+        ? `🐙 GitHub: "${q}"\n${items.map((r) => `- ${r.full_name} (★ ${r.stargazers_count || 0}) — ${r.description || ""}\n  ${r.html_url}`).join("\n")}`
+        : `🐙 "${q}"-এর কোনো repo পাইনি।`;
+    }
     return null;
+  }
+
+  // ⚡ Run button on every connector card: zero-key connectors execute
+  // directly on the phone; the rest go through the Sayanox Server when it
+  // is reachable, with a clear explanation when it is not.
+  async function runConnectorCard(c) {
+    const out = $("quick-conn-output");
+    out.classList.remove("hidden");
+    out.textContent = `⚡ ${c.name} running…`;
+    const args = connectorDefaultArgs(c.slug);
+    if (LOCAL_ZERO_KEY.includes(c.slug)) {
+      try {
+        const local = await runLocalQuickAction(c.slug, args);
+        if (local !== null) {
+          out.textContent = `${c.icon} ${c.name} (Local):\n${local}`;
+          return;
+        }
+      } catch (e) {
+        out.textContent = `⚠️ ${c.name} local run fail: ${e.message}\nInternet connection check kore abar ⚡ Run chapen।`;
+        return;
+      }
+    }
+    try {
+      const data = await fetchJSON(apiUrl(`/api/connectors/${c.slug}/execute`), {
+        method: "POST",
+        timeoutMs: 30000,
+        body: JSON.stringify({ action: connectorDefaultAction(c.slug), arguments: args }),
+      });
+      out.textContent = `${c.icon} ${c.name}:\n${data.output || "(empty)"}`;
+    } catch (err) {
+      out.textContent = `⚠️ ${c.name}-এর জন্য Sayanox Server + API key দরকার।\nTermux-এ 'sayanox serve' চালু করুন (${serverBase()}) অথবা Settings → Sayanox Server URL ঠিক করুন।\n(Server error: ${err.message})`;
+    }
   }
 
   async function runQuickConnector(slug, action, args) {
@@ -1104,7 +1302,7 @@
         $("app-info").textContent = `Sayanox Agent Android v${info.version} (SDK ${info.sdk})`;
       } catch {}
     } else {
-      $("app-info").textContent = "Sayanox Agent Web/Mobile Client v0.6.0 (Jarvis)";
+      $("app-info").textContent = "Sayanox Agent Web/Mobile Client v0.7.0 (Jarvis)";
     }
   }
 
@@ -1192,6 +1390,8 @@
   $("quick-hn-btn").addEventListener("click", () => runQuickConnector("hackernews", "top", { limit: 6 }));
   $("quick-ip-btn").addEventListener("click", () => runQuickConnector("ip_info", "lookup", {}));
   $("quick-quote-btn").addEventListener("click", () => runQuickConnector("quotes", "random", {}));
+  $("quick-dictionary-btn").addEventListener("click", () => runQuickConnector("dictionary", "define", { word: ($("conn-search").value.trim() || "serendipity") }));
+  $("quick-github-btn").addEventListener("click", () => runQuickConnector("github_public", "search", { query: ($("conn-search").value.trim() || "llama.cpp"), limit: 6 }));
   $("set-persona-btn").addEventListener("click", async () => {
     const pid = $("persona-select").value;
     try {

@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
+import android.os.Environment
 import android.provider.Settings
 import android.os.Build
 import android.os.Bundle
@@ -30,6 +31,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
@@ -536,6 +538,20 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 .put("texts", arr)
                 .put("text", texts.joinToString(" · "))
             return jarvisResult(true, "", extra)
+        }
+
+        @JavascriptInterface
+        fun jarvisScreenshot(): String {
+            val svc = SayanoxAccessibilityService.instance ?: return accessibilityOffJson()
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                return jarvisResult(false, "Screenshot needs Android 11 (API 30) or newer")
+            }
+            val baseDir = getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: filesDir
+            val dir = File(baseDir, "Sayanox")
+            val path = svc.takeScreenshotToFile(dir)
+                ?: return jarvisResult(false, "Screenshot failed — Android returned no image")
+            Toast.makeText(this@MainActivity, "Screenshot saved", Toast.LENGTH_SHORT).show()
+            return jarvisResult(true, "Screenshot saved: $path", JSONObject().put("path", path))
         }
 
         @JavascriptInterface

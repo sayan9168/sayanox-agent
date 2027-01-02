@@ -485,3 +485,12 @@ textarea {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Connector server status (v0.7.0) */
+.conn-online {
+  color: #34d399;
+}
+
+.conn-offline {
+  color: #fbbf24;
+}
